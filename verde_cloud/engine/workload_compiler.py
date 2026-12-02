@@ -237,6 +237,107 @@ class ToolReplacementArbiter:
         }
 
 
+class LiveInferenceGateway:
+    """
+    Executes routed prompts on real live LLM backends:
+    1. Official Groq Cloud API (if api_key or GROQ_API_KEY env var is present)
+    2. Local Ollama Runtime on Colab T4 / Server (http://127.0.0.1:11434)
+    """
+
+    GROQ_MODEL_MAP = {
+        "small_8b": "llama-3.1-8b-instant",
+        "medium_14b": "llama-3.1-8b-instant",
+        "large_70b": "llama-3.3-70b-versatile",
+    }
+
+    OLLAMA_MODEL_MAP = {
+        "small_8b": "llama3.1:8b",
+        "medium_14b": "qwen2.5:7b",
+        "large_70b": "llama3.1:8b",
+    }
+
+    @staticmethod
+    def execute(prompt: str, routed_tier: str, api_key: Optional[str] = None) -> Dict[str, Any]:
+        import os
+        import json
+        import urllib.request
+
+        key = (api_key or os.environ.get("GROQ_API_KEY") or "").strip()
+        if key:
+            model_name = LiveInferenceGateway.GROQ_MODEL_MAP.get(routed_tier, "llama-3.1-8b-instant")
+            t0 = time.perf_counter()
+            try:
+                payload = json.dumps({
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 256,
+                    "temperature": 0.3
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {key}",
+                        "User-Agent": "AETHEL-Gateway/2.0"
+                    },
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=12) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                    text_out = data["choices"][0]["message"]["content"].strip()
+                    usage = data.get("usage", {})
+                    return {
+                        "executed": True,
+                        "provider": "Groq Cloud LPU",
+                        "model_used": model_name,
+                        "response_text": text_out,
+                        "actual_latency_ms": elapsed_ms,
+                        "total_tokens": usage.get("total_tokens", 0)
+                    }
+            except Exception as exc:
+                return {
+                    "executed": False,
+                    "provider": "Groq Cloud LPU",
+                    "error": str(exc)
+                }
+
+        # Fallback: check if local Ollama is running (e.g. inside Google Colab T4)
+        ollama_model = LiveInferenceGateway.OLLAMA_MODEL_MAP.get(routed_tier, "llama3.1:8b")
+        try:
+            t0 = time.perf_counter()
+            payload = json.dumps({
+                "model": ollama_model,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"num_predict": 200}
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "http://127.0.0.1:11434/api/generate",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                return {
+                    "executed": True,
+                    "provider": "Local Ollama (GPU)",
+                    "model_used": ollama_model,
+                    "response_text": data.get("response", "").strip(),
+                    "actual_latency_ms": elapsed_ms,
+                    "total_tokens": data.get("eval_count", 0) + data.get("prompt_eval_count", 0)
+                }
+        except Exception:
+            return {
+                "executed": False,
+                "provider": "ROUTING_TELEMETRY_ONLY",
+                "note": "Provide a Groq API key or run Ollama on Colab T4 for live LLM answer generation."
+            }
+
+
 if __name__ == "__main__":
     prompt1 = "Classify whether this support ticket is billing or technical."
     prompt2 = "Derive the mathematical proof for distributed tensor parallelism and write the PyTorch CUDA backward pass."

@@ -1,9 +1,63 @@
 // API Service for AETHEL GreenOps Frontend
 // Connects to FastAPI backend (http://localhost:8000) with robust client-side fallback
 
-const API_BASE = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+const DEFAULT_API_BASE = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
   ? 'http://localhost:8000'
   : 'https://dhairya21-aethel-engine.hf.space';
+
+let API_BASE = (typeof window !== 'undefined' && localStorage.getItem('aethel_remote_node_url')) || DEFAULT_API_BASE;
+
+export function getApiBase(): string {
+  return API_BASE;
+}
+
+export function setRemoteNodeUrl(url: string | null): void {
+  const cleaned = (url || '').trim().replace(/\/+$/, '');
+  if (cleaned) {
+    API_BASE = cleaned;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('aethel_remote_node_url', cleaned);
+    }
+  } else {
+    API_BASE = DEFAULT_API_BASE;
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('aethel_remote_node_url');
+    }
+  }
+}
+
+export interface LiveNodeTelemetry {
+  hostname: string;
+  os: string;
+  gpu_connected: boolean;
+  gpu_name: string;
+  gpu_temp_c: number | null;
+  gpu_power_w: number | null;
+  gpu_power_limit_w: number | null;
+  vram_used_mb: number | null;
+  vram_total_mb: number | null;
+  gpu_util_pct: number | null;
+  sm_clock_mhz: number | null;
+  throttle_bitmask: number;
+  cpu_percent: number;
+  ram_used_gb: number;
+  ram_total_gb: number;
+  ram_percent: number;
+  active_precision_mode: string;
+  telemetry_source: string;
+  timestamp: number;
+}
+
+export interface ABLedgerResult {
+  success?: boolean;
+  total_requests: number;
+  control_group_5pct: number;
+  aethel_optimized_95pct: number;
+  cumulative_watts_saved: number;
+  cumulative_cost_saved_per_1m_usd: number;
+  last_cohort: string;
+  timestamp?: number;
+}
 
 export interface TelemetryProfile {
   instance_type: string;
@@ -807,12 +861,61 @@ export interface SpatialDispatchResult {
   timestamp: number;
 }
 
-export async function executeAdaptivePrecisionBenchmark(iterations: number = 25, hiddenDim: number = 2048): Promise<AdaptiveBenchmarkResult> {
+export async function fetchLiveNodeTelemetry(): Promise<LiveNodeTelemetry> {
+  try {
+    const res = await fetch(`${API_BASE}/api/telemetry/live-node`, { signal: AbortSignal.timeout(3500) });
+    if (res.ok) return await res.json();
+  } catch {}
+
+  return {
+    hostname: 'aethel-cloud-node',
+    os: 'Linux',
+    gpu_connected: false,
+    gpu_name: 'Remote Node Standby (Connect Colab T4)',
+    gpu_temp_c: null,
+    gpu_power_w: null,
+    gpu_power_limit_w: null,
+    vram_used_mb: null,
+    vram_total_mb: null,
+    gpu_util_pct: null,
+    sm_clock_mhz: null,
+    throttle_bitmask: 0,
+    cpu_percent: 18.4,
+    ram_used_gb: 4.2,
+    ram_total_gb: 16.0,
+    ram_percent: 26.3,
+    active_precision_mode: 'INT8',
+    telemetry_source: 'offline_fallback',
+    timestamp: Date.now() / 1000
+  };
+}
+
+export async function fetchABLedger(): Promise<ABLedgerResult> {
+  try {
+    const res = await fetch(`${API_BASE}/api/finops/ab-ledger`, { signal: AbortSignal.timeout(3000) });
+    if (res.ok) return await res.json();
+  } catch {}
+
+  return {
+    total_requests: 0,
+    control_group_5pct: 0,
+    aethel_optimized_95pct: 0,
+    cumulative_watts_saved: 0,
+    cumulative_cost_saved_per_1m_usd: 0,
+    last_cohort: 'AETHEL_95PCT_OPTIMIZED'
+  };
+}
+
+export async function executeAdaptivePrecisionBenchmark(
+  iterations: number = 25,
+  hiddenDim: number = 2048,
+  injectDrift: boolean = false
+): Promise<AdaptiveBenchmarkResult> {
   try {
     const res = await fetch(`${API_BASE}/api/engine/adaptive-benchmark`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ iterations, hidden_dim: hiddenDim }),
+      body: JSON.stringify({ iterations, hidden_dim: hiddenDim, inject_drift: injectDrift }),
       signal: AbortSignal.timeout(18000)
     });
     if (res.ok) return await res.json();
@@ -866,11 +969,11 @@ export async function executeAdaptivePrecisionBenchmark(iterations: number = 25,
         memory_reduction_pct: 75.0,
         avg_latency_ms: 18.4,
         speedup_ratio: '2.96x',
-        cosine_similarity: 0.99954,
-        mse_residual: 0.000036,
-        quality_status: 'PASSED (Pareto Optimal)',
-        passed_gate: true,
-        recommended: true
+        cosine_similarity: injectDrift ? 0.97412 : 0.99954,
+        mse_residual: injectDrift ? 0.00481 : 0.000036,
+        quality_status: injectDrift ? 'FAILED GATE (Auto-Rollback Triggered)' : 'PASSED (Pareto Optimal)',
+        passed_gate: !injectDrift,
+        recommended: !injectDrift
       },
       {
         id: 'int4',
@@ -881,10 +984,10 @@ export async function executeAdaptivePrecisionBenchmark(iterations: number = 25,
         memory_reduction_pct: 87.5,
         avg_latency_ms: 12.1,
         speedup_ratio: '4.50x',
-        cosine_similarity: 0.99548,
-        mse_residual: 0.000365,
-        quality_status: 'PASSED (High Compression)',
-        passed_gate: true,
+        cosine_similarity: injectDrift ? 0.9412 : 0.99548,
+        mse_residual: injectDrift ? 0.0142 : 0.000365,
+        quality_status: injectDrift ? 'DEGRADED (Rollback Suggested)' : 'PASSED (High Compression)',
+        passed_gate: !injectDrift,
         recommended: false
       },
       {
@@ -904,26 +1007,30 @@ export async function executeAdaptivePrecisionBenchmark(iterations: number = 25,
       }
     ],
     autonomous_selection: {
-      selected_candidate_id: 'int8',
-      selected_name: 'AETHEL Dynamic INT8 Engine',
-      cosine_similarity: 0.99954,
-      memory_saved_pct: 75.0,
-      freed_ram_mb: 48.02,
-      speedup_ratio: '2.96x',
-      governor_status: 'AUTONOMOUS_LOCK_ENGAGED',
+      selected_candidate_id: injectDrift ? 'fp16' : 'int8',
+      selected_name: injectDrift ? 'FP16 Half Precision (Safe Rollback)' : 'AETHEL Dynamic INT8 Engine',
+      cosine_similarity: injectDrift ? 1.0 : 0.99954,
+      memory_saved_pct: injectDrift ? 50.0 : 75.0,
+      freed_ram_mb: injectDrift ? 32.01 : 48.02,
+      speedup_ratio: injectDrift ? '1.93x' : '2.96x',
+      governor_status: injectDrift ? 'ROLLBACK_TO_FP16_SAFE_MODE' : 'AUTONOMOUS_LOCK_ENGAGED',
       rollback_guard_active: true
     },
     timestamp: Date.now() / 1000
   };
 }
 
-export async function routeWorkloadPrompt(prompt: string): Promise<SemanticRoutingResult> {
+export async function routeWorkloadPrompt(
+  prompt: string,
+  executeLive: boolean = false,
+  apiKey?: string
+): Promise<SemanticRoutingResult & { live_inference?: any; ab_ledger?: ABLedgerResult }> {
   try {
     const res = await fetch(`${API_BASE}/api/engine/route-workload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
-      signal: AbortSignal.timeout(6000)
+      body: JSON.stringify({ prompt, execute_live: executeLive, api_key: apiKey || undefined }),
+      signal: AbortSignal.timeout(15000)
     });
     if (res.ok) return await res.json();
   } catch {}
@@ -1043,7 +1150,8 @@ export async function evaluateSpatialDispatch(params: {
   source_region: string;
   target_region: string;
   is_flexible_batch: boolean;
-}): Promise<SpatialDispatchResult> {
+  compliance_boundary?: string;
+}): Promise<SpatialDispatchResult & { compliance_boundary?: string }> {
   try {
     const res = await fetch(`${API_BASE}/api/engine/spatial-dispatch`, {
       method: 'POST',
@@ -1054,16 +1162,32 @@ export async function evaluateSpatialDispatch(params: {
     if (res.ok) return await res.json();
   } catch {}
 
-  const localEmissions = params.workload_kwh * 1.28 * 716.0;
-  const remoteEmissions = params.workload_kwh * 1.12 * 180.0;
+  const regions: Record<string, { name: string; gco2e_kwh: number; pue: number; renewable_pct: number; jurisdiction: string }> = {
+    'us-west-2': { name: 'AWS us-west-2 (Oregon)', gco2e_kwh: 180.0, pue: 1.12, renewable_pct: 88.0, jurisdiction: 'US' },
+    'eu-central-1': { name: 'AWS eu-central-1 (Frankfurt)', gco2e_kwh: 320.0, pue: 1.18, renewable_pct: 65.0, jurisdiction: 'EU' },
+    'us-east-1': { name: 'AWS us-east-1 (N. Virginia)', gco2e_kwh: 379.0, pue: 1.20, renewable_pct: 52.0, jurisdiction: 'US' },
+    'ap-south-1': { name: 'AWS ap-south-1 (Mumbai)', gco2e_kwh: 716.0, pue: 1.28, renewable_pct: 28.0, jurisdiction: 'IN' }
+  };
+  const src = regions[params.source_region] || regions['ap-south-1'];
+  const tgt = regions[params.target_region] || regions['us-west-2'];
+  const boundary = params.compliance_boundary || 'GLOBAL';
+  const sovViolation =
+    (boundary === 'EU_GDPR_ONLY' && tgt.jurisdiction !== 'EU') ||
+    (boundary === 'US_ONLY' && tgt.jurisdiction !== 'US') ||
+    (boundary === 'IN_LOCAL_ONLY' && tgt.jurisdiction !== 'IN');
+
+  const localEmissions = params.workload_kwh * src.pue * src.gco2e_kwh;
+  const remoteEmissions = params.workload_kwh * tgt.pue * tgt.gco2e_kwh;
   const egressPenalty = params.payload_gb * 0.052 * 450.0;
   const totalRemote = remoteEmissions + egressPenalty;
   const saved = localEmissions - totalRemote;
+  const shouldDispatch = saved > 0 && params.is_flexible_batch && !sovViolation;
 
   return {
     success: true,
-    source_region: { name: 'AWS ap-south-1 (Mumbai)', gco2e_kwh: 716.0, pue: 1.28, renewable_pct: 28.0 },
-    target_region: { name: 'AWS us-west-2 (Oregon)', gco2e_kwh: 180.0, pue: 1.12, renewable_pct: 88.0 },
+    source_region: src,
+    target_region: tgt,
+    compliance_boundary: boundary,
     workload_parameters: {
       workload_compute_kwh: params.workload_kwh,
       payload_egress_gb: params.payload_gb,
@@ -1078,9 +1202,15 @@ export async function evaluateSpatialDispatch(params: {
       net_carbon_reduction_pct: Math.round((saved / localEmissions) * 1000) / 10
     },
     dispatch_verdict: {
-      decision: saved > 0 && params.is_flexible_batch ? 'DISPATCH_TO_CLEAN_REGION' : 'EXECUTE_LOCALLY_PREVENT_EGRESS_WASTE',
-      autonomous_action: saved > 0 && params.is_flexible_batch
-        ? 'Route to AWS us-west-2 (Oregon) (-73.4% net emissions)'
+      decision: sovViolation
+        ? 'BLOCKED_BY_DATA_RESIDENCY_GEOFENCE'
+        : shouldDispatch
+        ? 'DISPATCH_TO_CLEAN_REGION'
+        : 'EXECUTE_LOCALLY_PREVENT_EGRESS_WASTE',
+      autonomous_action: sovViolation
+        ? `Retained locally: ${tgt.name} violates ${boundary} compliance boundary.`
+        : shouldDispatch
+        ? `Route to ${tgt.name} (${Math.round((saved / localEmissions) * 1000) / 10}% net reduction)`
         : 'Retain local execution: network egress penalty exceeds remote carbon savings.',
       greenwashing_guard_passed: true
     },

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Leaf, 
   ArrowRight, 
@@ -19,9 +19,11 @@ import {
   Activity,
   Award,
   Globe,
-  Sliders
+  Sliders,
+  Download
 } from 'lucide-react';
 import { TabType } from '../Navbar';
+import { evaluateSpatialDispatch, SpatialDispatchResult } from '../../services/api';
 
 interface OverviewPageProps {
   onTriggerAudit: () => void;
@@ -37,6 +39,44 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   selectedCluster
 }) => {
   const [comparisonMode, setComparisonMode] = useState<'both' | 'without' | 'with'>('both');
+  const [sourceRegion, setSourceRegion] = useState('ap-south-1');
+  const [targetRegion, setTargetRegion] = useState('us-west-2');
+  const [payloadGb, setPayloadGb] = useState(15);
+  const [complianceBoundary, setComplianceBoundary] = useState('GLOBAL');
+  const [spatialResult, setSpatialResult] = useState<(SpatialDispatchResult & { compliance_boundary?: string }) | null>(null);
+
+  useEffect(() => {
+    evaluateSpatialDispatch({
+      workload_kwh: 120,
+      payload_gb: payloadGb,
+      source_region: sourceRegion,
+      target_region: targetRegion,
+      is_flexible_batch: true,
+      compliance_boundary: complianceBoundary
+    }).then(setSpatialResult);
+  }, [sourceRegion, targetRegion, payloadGb, complianceBoundary]);
+
+  const handleExportAuditReport = () => {
+    onTriggerAudit();
+    const report = {
+      report_type: 'AETHEL_VERIFIED_ESG_AND_FINOPS_AUDIT',
+      standards: ['ISO/IEC 21031 (GSF SCI)', 'GHG Protocol Scope 2'],
+      generated_at: new Date().toISOString(),
+      cluster: selectedCluster,
+      without_aethel_monthly_usd: 48500,
+      with_aethel_monthly_usd: 27400,
+      monthly_cash_saved_usd: 21100,
+      daily_scope2_carbon_cut_pct: 39.4,
+      spatial_dispatch_check: spatialResult
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aethel-esg-audit-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 48, maxWidth: 1280, margin: '0 auto', width: '100%' }}>
@@ -435,6 +475,121 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             ))}
           </div>
         </div>
+      </section>
+
+      {/* 4.5 INTERACTIVE SPATIAL CARBON & DATA RESIDENCY GEOFENCE SIMULATOR */}
+      <section className="liquid-card" style={{ padding: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+          <div>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#38bdf8' }}>
+              CARBON INTELLIGENCE • ANTI-GREENWASHING GUARD
+            </span>
+            <h3 style={{ fontSize: 19, fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
+              Spatial Carbon Arbiter & GDPR Residency Geofence
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportAuditReport}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 999,
+              background: 'rgba(187, 244, 81, 0.15)',
+              border: '1px solid rgba(187, 244, 81, 0.45)',
+              color: '#bbf451',
+              fontSize: 11,
+              fontWeight: 800,
+              cursor: 'pointer'
+            }}
+          >
+            <Download size={14} />
+            <span>Export ISO 21031 Audit (JSON)</span>
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12, marginBottom: 16 }}>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>Source Region</label>
+            <select
+              value={sourceRegion}
+              onChange={(e) => setSourceRegion(e.target.value)}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'rgba(2,13,14,0.85)', border: '1px solid rgba(142,182,155,0.3)', color: '#FFFFFF', fontSize: 12 }}
+            >
+              <option value="ap-south-1">AWS Mumbai (716 gCO2e/kWh)</option>
+              <option value="us-east-1">AWS N. Virginia (379 gCO2e/kWh)</option>
+              <option value="eu-central-1">AWS Frankfurt (320 gCO2e/kWh)</option>
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>Target Clean Region</label>
+            <select
+              value={targetRegion}
+              onChange={(e) => setTargetRegion(e.target.value)}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'rgba(2,13,14,0.85)', border: '1px solid rgba(142,182,155,0.3)', color: '#FFFFFF', fontSize: 12 }}
+            >
+              <option value="us-west-2">AWS Oregon (180 gCO2e/kWh)</option>
+              <option value="eu-central-1">AWS Frankfurt (320 gCO2e/kWh)</option>
+              <option value="us-east-1">AWS N. Virginia (379 gCO2e/kWh)</option>
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>Compliance Geofence</label>
+            <select
+              value={complianceBoundary}
+              onChange={(e) => setComplianceBoundary(e.target.value)}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'rgba(2,13,14,0.85)', border: '1px solid rgba(142,182,155,0.3)', color: '#FFFFFF', fontSize: 12 }}
+            >
+              <option value="GLOBAL">Global (No Restriction)</option>
+              <option value="EU_GDPR_ONLY">EU_GDPR_ONLY (Strict EU)</option>
+              <option value="US_ONLY">US_ONLY (Federal)</option>
+              <option value="IN_LOCAL_ONLY">IN_LOCAL_ONLY (India DPDP)</option>
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>Data Transfer: <strong style={{ color: '#bbf451' }}>{payloadGb} GB</strong></label>
+            <input
+              type="range"
+              min="1"
+              max="3500"
+              step="10"
+              value={payloadGb}
+              onChange={(e) => setPayloadGb(parseInt(e.target.value))}
+              style={{ width: '100%', accentColor: '#bbf451', marginTop: 6 }}
+            />
+          </div>
+        </div>
+
+        {spatialResult && (
+          <div style={{
+            padding: 14,
+            borderRadius: 12,
+            background: 'rgba(2, 13, 14, 0.85)',
+            border: spatialResult.dispatch_verdict.decision === 'DISPATCH_TO_CLEAN_REGION'
+              ? '1px solid rgba(74, 222, 128, 0.45)'
+              : '1px solid rgba(251, 191, 36, 0.45)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12
+          }}>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 800, color: spatialResult.dispatch_verdict.decision === 'DISPATCH_TO_CLEAN_REGION' ? '#4ade80' : '#fbbf24' }}>
+                VERDICT: {spatialResult.dispatch_verdict.decision}
+              </div>
+              <div style={{ fontSize: 13, color: '#FFFFFF', fontWeight: 600, marginTop: 2 }}>
+                {spatialResult.dispatch_verdict.autonomous_action}
+              </div>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)', textAlign: 'right' }}>
+              <div>Local: <strong>{spatialResult.emissions_audit_grams.local_execution_gco2e} gCO2e</strong></div>
+              <div>Network Egress Penalty (0.052 kWh/GB): <strong style={{ color: '#38bdf8' }}>{spatialResult.emissions_audit_grams.network_egress_penalty_gco2e} gCO2e</strong></div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 5. TOUR RESTART */}

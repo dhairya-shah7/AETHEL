@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   DollarSign, 
   TrendingDown, 
@@ -14,7 +14,7 @@ import {
   Check,
   X
 } from 'lucide-react';
-import { fetchReplacementMatrix, ReplacementMatrixResult } from '../../services/api';
+import { fetchABLedger, ABLedgerResult } from '../../services/api';
 
 interface GainSharePageProps {
   onNavigatePrev?: () => void;
@@ -42,6 +42,11 @@ export const GainSharePage: React.FC<GainSharePageProps> = ({
   const [baselineHours, setBaselineHours] = useState(720);
   const [reductionPct, setReductionPct] = useState(36);
   const [commissionRate, setCommissionRate] = useState(0.20);
+  const [abLedger, setAbLedger] = useState<ABLedgerResult | null>(null);
+
+  useEffect(() => {
+    fetchABLedger().then(setAbLedger);
+  }, []);
 
   // Dynamic live calculations that react instantly to sliders
   const hourlyRate = CLOUD_HOURLY_RATES[instanceType] || 0.526;
@@ -444,6 +449,56 @@ Standard:   Global GHG Scope 2 & ISO/IEC 21031 Certified
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* LIVE 5% / 95% A/B CONTROL-GROUP FINOPS VERIFICATION */}
+      {/* ========================================================================= */}
+      <div className="liquid-card" style={{ padding: 22, minWidth: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+          <div>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#4ade80' }}>
+              ZERO BASELINE DISPUTES • LIVE AUDIT
+            </span>
+            <h3 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
+              Continuous 5% Control Group vs. 95% AETHEL A/B Verification
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchABLedger().then(setAbLedger)}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 999,
+              background: 'rgba(187, 244, 81, 0.14)',
+              border: '1px solid rgba(187, 244, 81, 0.4)',
+              color: '#bbf451',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            Refresh Live A/B Ledger
+          </button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
+          <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2, 13, 14, 0.7)', border: '1px solid rgba(142, 182, 155, 0.25)' }}>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Total Routed Requests</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: '#FFFFFF', marginTop: 2 }}>{abLedger?.total_requests ?? 0}</div>
+          </div>
+          <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2, 13, 14, 0.7)', border: '1px solid rgba(251, 191, 36, 0.3)' }}>
+            <div style={{ fontSize: 11, color: '#fbbf24' }}>5% Baseline Control Cohort</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: '#fbbf24', marginTop: 2 }}>{abLedger?.control_group_5pct ?? 0}</div>
+          </div>
+          <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2, 13, 14, 0.7)', border: '1px solid rgba(74, 222, 128, 0.35)' }}>
+            <div style={{ fontSize: 11, color: '#4ade80' }}>95% AETHEL-Optimized Cohort</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: '#4ade80', marginTop: 2 }}>{abLedger?.aethel_optimized_95pct ?? 0}</div>
+          </div>
+          <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2, 13, 14, 0.7)', border: '1px solid rgba(187, 244, 81, 0.35)' }}>
+            <div style={{ fontSize: 11, color: '#bbf451' }}>Verified Power Saved (Live)</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: '#bbf451', marginTop: 2 }}>{abLedger?.cumulative_watts_saved ?? 0} W</div>
+          </div>
         </div>
       </div>
 

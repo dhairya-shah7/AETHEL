@@ -57,7 +57,9 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
   // ----------------- SECTION 2: SEMANTIC MODEL ROUTER STATE -----------------
   const [routerPrompt, setRouterPrompt] = useState<string>('Classify whether this support ticket is billing or technical outage.');
   const [routerLoading, setRouterLoading] = useState<boolean>(false);
-  const [routingResult, setRoutingResult] = useState<SemanticRoutingResult | null>(null);
+  const [routingResult, setRoutingResult] = useState<(SemanticRoutingResult & { live_inference?: any }) | null>(null);
+  const [executeLiveLlm, setExecuteLiveLlm] = useState<boolean>(false);
+  const [groqApiKey, setGroqApiKey] = useState<string>('');
 
   // ----------------- SECTION 3: TRACE REPLAYER STATE -----------------
   const [selectedDataset, setSelectedDataset] = useState<string>('alibaba_pai_gpu');
@@ -98,18 +100,23 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
     };
   }, [isPlaying, playbackSpeed, selectedDataset]);
 
-  const handleRunAdaptiveBenchmark = async () => {
+  const handleRunAdaptiveBenchmark = async (injectDrift: boolean = false) => {
     setBenchmarkLoading(true);
     setBenchmarkLogs((prev) => [
-      `[${new Date().toLocaleTimeString()}] Instantiating multi-precision candidates (FP32 -> FP16 -> INT8 -> INT4 -> KV-Cache) in silicon RAM...`,
+      injectDrift
+        ? `[${new Date().toLocaleTimeString()}] STRESS TEST: Injecting activation kurtosis outlier drift into INT8/INT4 tensors...`
+        : `[${new Date().toLocaleTimeString()}] Instantiating multi-precision candidates (FP32 -> FP16 -> INT8 -> INT4 -> KV-Cache) in silicon RAM...`,
       ...prev
     ]);
 
     try {
-      const res = await executeAdaptivePrecisionBenchmark(iterations, hiddenDim);
+      const res = await executeAdaptivePrecisionBenchmark(iterations, hiddenDim, injectDrift);
       setAdaptiveResult(res);
+      const isRollback = res.autonomous_selection.governor_status === 'ROLLBACK_TO_FP16_SAFE_MODE';
       setBenchmarkLogs((prev) => [
-        `[${new Date().toLocaleTimeString()}] ACCURACY GATE VERIFIED: ${res.autonomous_selection.selected_name} passed with Cosine Similarity: ${res.autonomous_selection.cosine_similarity} (Threshold >= 0.990).`,
+        isRollback
+          ? `[${new Date().toLocaleTimeString()}] 🚨 AUTO-ROLLBACK TRIGGERED: INT8 drifted below 0.990 gate! Reverted to ${res.autonomous_selection.selected_name} (Cosine Sim: ${res.autonomous_selection.cosine_similarity}).`
+          : `[${new Date().toLocaleTimeString()}] ACCURACY GATE VERIFIED: ${res.autonomous_selection.selected_name} passed with Cosine Similarity: ${res.autonomous_selection.cosine_similarity} (Threshold >= 0.990).`,
         `[${new Date().toLocaleTimeString()}] Physical RAM freed: ${res.autonomous_selection.freed_ram_mb} MB (-${res.autonomous_selection.memory_saved_pct}%). Speedup: ${res.autonomous_selection.speedup_ratio}.`,
         ...prev
       ]);
@@ -122,7 +129,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
     const text = promptToRoute !== undefined ? promptToRoute : routerPrompt;
     setRouterLoading(true);
     try {
-      const res = await routeWorkloadPrompt(text);
+      const res = await routeWorkloadPrompt(text, executeLiveLlm, groqApiKey);
       setRoutingResult(res);
     } finally {
       setRouterLoading(false);
@@ -312,7 +319,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                 </div>
 
                 <button
-                  onClick={handleRunAdaptiveBenchmark}
+                  onClick={() => handleRunAdaptiveBenchmark(false)}
                   disabled={benchmarkLoading}
                   className="neon-pill-btn"
                   style={{
@@ -328,6 +335,27 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                 >
                   <Zap size={16} />
                   <span>{benchmarkLoading ? 'Running Real Silicon Test...' : 'Run Precision Benchmark'}</span>
+                </button>
+
+                <button
+                  onClick={() => handleRunAdaptiveBenchmark(true)}
+                  disabled={benchmarkLoading}
+                  style={{
+                    padding: '10px 16px',
+                    borderRadius: 999,
+                    background: 'rgba(239, 68, 68, 0.14)',
+                    border: '1px solid rgba(239, 68, 68, 0.45)',
+                    color: '#fca5a5',
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: benchmarkLoading ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6
+                  }}
+                >
+                  <AlertTriangle size={14} />
+                  <span>Inject Drift (Test Rollback)</span>
                 </button>
               </div>
             </div>
@@ -496,6 +524,38 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               ))}
             </div>
 
+            {/* Live LLM Execution Controls */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap', fontSize: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#DAF1DE', cursor: 'pointer', fontWeight: 700 }}>
+                <input
+                  type="checkbox"
+                  checked={executeLiveLlm}
+                  onChange={(e) => setExecuteLiveLlm(e.target.checked)}
+                  style={{ accentColor: '#bbf451' }}
+                />
+                <span>Generate Real AI Answer (Ollama on T4 / Groq API)</span>
+              </label>
+              {executeLiveLlm && (
+                <input
+                  type="password"
+                  value={groqApiKey}
+                  onChange={(e) => setGroqApiKey(e.target.value)}
+                  placeholder="Optional Groq API Key (leave blank if Ollama is on T4)"
+                  style={{
+                    flex: '1 1 240px',
+                    maxWidth: 360,
+                    padding: '6px 12px',
+                    borderRadius: 8,
+                    background: 'rgba(2, 13, 14, 0.85)',
+                    border: '1px solid rgba(142, 182, 155, 0.3)',
+                    color: '#FFFFFF',
+                    fontSize: 11,
+                    outline: 'none'
+                  }}
+                />
+              )}
+            </div>
+
             {/* Interactive Prompt Box */}
             <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
               <input
@@ -651,6 +711,35 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                     <span>Memory Saved: {routingResult.prefix_cache.cache_memory_saved_kb} KB</span>
                     <span style={{ fontFamily: 'monospace' }}>Sig: {routingResult.prefix_cache.prefix_hash}</span>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Real Live AI Response Panel (When Live Inference Executed) */}
+            {routingResult?.live_inference && (
+              <div style={{
+                marginTop: 16,
+                padding: 16,
+                borderRadius: 14,
+                background: 'rgba(2, 13, 14, 0.85)',
+                border: routingResult.live_inference.executed
+                  ? '1px solid rgba(187, 244, 81, 0.45)'
+                  : '1px solid rgba(251, 191, 36, 0.4)'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: '#bbf451', letterSpacing: 1 }}>
+                    LIVE INFERENCE OUTPUT • {routingResult.live_inference.provider}
+                  </span>
+                  {routingResult.live_inference.executed && (
+                    <span style={{ fontSize: 11, color: '#4ade80', fontWeight: 700 }}>
+                      Model: {routingResult.live_inference.model_used} • {routingResult.live_inference.actual_latency_ms} ms • {routingResult.live_inference.total_tokens} tokens
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 13, color: '#DAF1DE', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                  {routingResult.live_inference.executed
+                    ? routingResult.live_inference.response_text
+                    : (routingResult.live_inference.error || routingResult.live_inference.note)}
                 </div>
               </div>
             )}
