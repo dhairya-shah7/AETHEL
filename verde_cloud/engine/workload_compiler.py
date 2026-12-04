@@ -245,9 +245,9 @@ class LiveInferenceGateway:
     """
 
     GROQ_MODEL_MAP = {
-        "small_8b": "llama-3.1-8b-instant",
-        "medium_14b": "llama-3.1-8b-instant",
-        "large_70b": "llama-3.3-70b-versatile",
+        "small_8b": "openai/gpt-oss-20b",
+        "medium_14b": "qwen/qwen3.8-27b",
+        "large_70b": "openai/gpt-oss-120b",
     }
 
     OLLAMA_MODEL_MAP = {
