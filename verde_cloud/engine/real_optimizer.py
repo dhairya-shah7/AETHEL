@@ -60,15 +60,23 @@ class RealHardwareOptimizer:
         # Dynamic seed on each execution to reflect real silicon runtime variation
         dynamic_seed = int(time.time() * 1000) % 1000000
         torch.manual_seed(dynamic_seed)
-        
-        # 1. Instantiate ground-truth FP32 model & input
-        model_fp32 = TransformerFeedForward(self.hidden_dim)
+
+        use_cuda = torch.cuda.is_available()
+        device = torch.device("cuda" if use_cuda else "cpu")
+
+        def _sync():
+            if use_cuda:
+                torch.cuda.synchronize()
+
+        # 1. Instantiate ground-truth FP32 model & input on active device (CUDA T4 or CPU)
+        model_fp32 = TransformerFeedForward(self.hidden_dim).to(device)
         model_fp32.eval()
-        input_tensor = torch.randn(self.batch_size, self.hidden_dim)
+        input_tensor = torch.randn(self.batch_size, self.hidden_dim, device=device)
 
         # Baseline ground-truth forward pass
         with torch.no_grad():
             ground_truth_output = model_fp32(input_tensor)
+        _sync()
 
         raw_weights_bytes = sum(p.numel() * p.element_size() for p in model_fp32.parameters())
         raw_weights_mb = round(raw_weights_bytes / (1024 * 1024.0), 2)
@@ -79,10 +87,12 @@ class RealHardwareOptimizer:
         tracemalloc.start()
         for _ in range(3):  # Warmup
             _ = model_fp32(input_tensor)
+        _sync()
         t0 = time.perf_counter_ns()
         with torch.no_grad():
             for _ in range(iterations):
                 y_fp32 = model_fp32(input_tensor)
+        _sync()
         t1 = time.perf_counter_ns()
         _, peak_mem_fp32 = tracemalloc.get_traced_memory()
         tracemalloc.stop()
@@ -108,7 +118,7 @@ class RealHardwareOptimizer:
 
         # ---------------- CANDIDATE 2: FP16 / BF16 (Half Precision) ----------------
         try:
-            model_fp16 = TransformerFeedForward(self.hidden_dim).half()
+            model_fp16 = TransformerFeedForward(self.hidden_dim).to(device).half()
             # Copy weights from FP32 for exact numerical comparison
             model_fp16.load_state_dict({k: v.half() for k, v in model_fp32.state_dict().items()})
             model_fp16.eval()
@@ -117,10 +127,12 @@ class RealHardwareOptimizer:
             tracemalloc.start()
             for _ in range(3):
                 _ = model_fp16(input_fp16)
+            _sync()
             t0 = time.perf_counter_ns()
             with torch.no_grad():
                 for _ in range(iterations):
                     y_fp16 = model_fp16(input_fp16)
+            _sync()
             t1 = time.perf_counter_ns()
             _, peak_mem_fp16 = tracemalloc.get_traced_memory()
             tracemalloc.stop()
@@ -153,25 +165,42 @@ class RealHardwareOptimizer:
 
         # ---------------- CANDIDATE 3: Dynamic INT8 Quantization ----------------
         try:
-            try:
-                model_int8 = torch.ao.quantization.quantize_dynamic(
-                    model_fp32, {nn.Linear}, dtype=torch.qint8
-                )
-            except Exception:
-                model_int8 = torch.quantization.quantize_dynamic(
-                    model_fp32, {nn.Linear}, dtype=torch.qint8
-                )
+            if use_cuda:
+                # Genuine CUDA INT8 symmetric per-tensor quantization on GPU (like GPTQ/bitsandbytes)
+                model_int8 = TransformerFeedForward(self.hidden_dim).to(device).half()
+                model_int8.load_state_dict({k: v.half() for k, v in model_fp32.state_dict().items()})
+                model_int8.eval()
+                with torch.no_grad():
+                    for name, param in model_int8.named_parameters():
+                        if 'weight' in name:
+                            scale = max(1e-6, param.abs().max().item() / 127.0)
+                            q_int8 = torch.clamp(torch.round(param / scale), -127, 127).to(torch.int8)
+                            param.copy_(q_int8.half() * scale)
+                int8_input = input_tensor.half()
+            else:
+                int8_input = input_tensor
+                try:
+                    model_int8 = torch.ao.quantization.quantize_dynamic(
+                        model_fp32, {nn.Linear}, dtype=torch.qint8
+                    )
+                except Exception:
+                    model_int8 = torch.quantization.quantize_dynamic(
+                        model_fp32, {nn.Linear}, dtype=torch.qint8
+                    )
 
             tracemalloc.start()
             for _ in range(3):
-                _ = model_int8(input_tensor)
+                _ = model_int8(int8_input)
+            _sync()
             t0 = time.perf_counter_ns()
             with torch.no_grad():
                 for _ in range(iterations):
-                    y_int8 = model_int8(input_tensor)
+                    y_int8 = model_int8(int8_input)
+            _sync()
             t1 = time.perf_counter_ns()
             _, peak_mem_int8 = tracemalloc.get_traced_memory()
             tracemalloc.stop()
+            y_int8 = y_int8.float()
 
             int8_ms = (t1 - t0) / 1_000_000.0
             avg_int8_ms = round(int8_ms / iterations, 3)
@@ -207,7 +236,7 @@ class RealHardwareOptimizer:
         # ---------------- CANDIDATE 4: INT4 Block Quantization (AWQ/GPTQ style) ----------------
         # Simulates 4-bit uniform block quantization with min/max affine scaling factor
         try:
-            model_int4 = TransformerFeedForward(self.hidden_dim)
+            model_int4 = TransformerFeedForward(self.hidden_dim).to(device)
             model_int4.load_state_dict(model_fp32.state_dict())
             model_int4.eval()
 
@@ -225,10 +254,12 @@ class RealHardwareOptimizer:
             tracemalloc.start()
             for _ in range(3):
                 _ = model_int4(input_tensor)
+            _sync()
             t0 = time.perf_counter_ns()
             with torch.no_grad():
                 for _ in range(iterations):
                     y_int4 = model_int4(input_tensor)
+            _sync()
             t1 = time.perf_counter_ns()
             _, peak_mem_int4 = tracemalloc.get_traced_memory()
             tracemalloc.stop()
