@@ -4,11 +4,14 @@
   padding: 0;
 }
 
+html,
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   background: #f4f7fb;
   color: #0f172a;
   min-height: 100vh;
+  max-width: 100vw;
+  overflow-x: hidden;
 }
 
 .demo-grid {
@@ -18,8 +21,33 @@ body {
   align-items: start;
 }
 
+.demo-grid > * {
+  min-width: 0;
+}
+
+.xray-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.chat-panel {
+  height: min(620px, 76vh);
+  min-height: 460px;
+}
+
 @media (max-width: 960px) {
   .demo-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .xray-2col {
+    grid-template-columns: 1fr;
+  }
+  .chat-panel {
+    height: 520px;
+    min-height: 420px;
   }
 }

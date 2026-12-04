@@ -422,13 +422,13 @@ export default function App() {
       <div className="demo-grid">
         {/* LEFT PANEL: CLIENT COMPANY CHAT APP */}
         <section
+          className="chat-panel"
           style={{
             background: '#ffffff',
             border: '1px solid #e2e8f0',
             borderRadius: 18,
             display: 'flex',
             flexDirection: 'column',
-            height: 620,
             overflow: 'hidden',
             boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)'
           }}
@@ -487,7 +487,9 @@ export default function App() {
                     color: m.role === 'user' ? '#ffffff' : '#0f172a',
                     fontSize: 13.5,
                     lineHeight: 1.55,
-                    whiteSpace: 'pre-wrap'
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere'
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, fontSize: 11, opacity: 0.8 }}>
@@ -542,6 +544,7 @@ export default function App() {
               placeholder="Ask NovaCare AI anything (simple question or complex Python/SQL)..."
               style={{
                 flex: 1,
+                minWidth: 0,
                 padding: '11px 14px',
                 borderRadius: 10,
                 border: '1px solid #cbd5e1',
@@ -599,7 +602,7 @@ export default function App() {
           </div>
 
           {/* Live Cumulative Session Savings */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div className="xray-2col">
             <div style={{ padding: 12, borderRadius: 12, background: 'rgba(2, 13, 14, 0.75)', border: '1px solid rgba(74, 222, 128, 0.35)' }}>
               <div style={{ fontSize: 10.5, color: '#8EB69B', display: 'flex', alignItems: 'center', gap: 4 }}>
                 <Zap size={12} color="#bbf451" /> Session Power Cut
@@ -635,7 +638,7 @@ export default function App() {
               <div style={{ fontSize: 12.5, fontWeight: 700, color: '#FFFFFF', marginBottom: 6 }}>
                 Routed to: <span style={{ color: '#bbf451' }}>{latest.model}</span> ({latest.tier})
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11, color: '#DAF1DE' }}>
+              <div className="xray-2col" style={{ gap: 6, fontSize: 11, color: '#DAF1DE' }}>
                 <div>Task: <strong>{latest.task}</strong></div>
                 <div>Entropy: <strong>{latest.entropy}</strong></div>
                 <div>Power: <strong style={{ color: '#4ade80' }}>{latest.powerW}W</strong> (vs {latest.baselinePowerW}W)</div>
