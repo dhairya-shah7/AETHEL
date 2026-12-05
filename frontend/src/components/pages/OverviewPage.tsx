@@ -20,7 +20,8 @@ import {
   Award,
   Globe,
   Sliders,
-  Download
+  Download,
+  Lock
 } from 'lucide-react';
 import { TabType } from '../Navbar';
 import {
@@ -83,7 +84,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     }).then(setSpatialResult);
   }, [sourceRegion, targetRegion, payloadGb, complianceBoundary]);
 
+  const isGeofenceBlocked =
+    spatialResult?.dispatch_verdict.decision === 'BLOCKED_BY_DATA_RESIDENCY_GEOFENCE';
+
   const handleExportAuditReport = () => {
+    if (isGeofenceBlocked) return;
     onTriggerAudit();
     const report = {
       report_type: 'AETHEL_VERIFIED_ESG_AND_FINOPS_AUDIT',
@@ -519,23 +524,34 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
           <button
             type="button"
+            disabled={isGeofenceBlocked}
             onClick={handleExportAuditReport}
+            title={
+              isGeofenceBlocked
+                ? `Export blocked: ${spatialResult?.dispatch_verdict.autonomous_action}`
+                : 'Export ISO/IEC 21031 Audit (JSON)'
+            }
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: 6,
               padding: '8px 14px',
               borderRadius: 999,
-              background: 'rgba(187, 244, 81, 0.15)',
-              border: '1px solid rgba(187, 244, 81, 0.45)',
-              color: '#bbf451',
+              background: isGeofenceBlocked ? 'rgba(239, 68, 68, 0.14)' : 'rgba(187, 244, 81, 0.15)',
+              border: isGeofenceBlocked ? '1px solid rgba(239, 68, 68, 0.45)' : '1px solid rgba(187, 244, 81, 0.45)',
+              color: isGeofenceBlocked ? '#f87171' : '#bbf451',
               fontSize: 11,
               fontWeight: 800,
-              cursor: 'pointer'
+              cursor: isGeofenceBlocked ? 'not-allowed' : 'pointer',
+              opacity: isGeofenceBlocked ? 0.85 : 1
             }}
           >
-            <Download size={14} />
-            <span>Export ISO 21031 Audit (JSON)</span>
+            {isGeofenceBlocked ? <Lock size={14} /> : <Download size={14} />}
+            <span>
+              {isGeofenceBlocked
+                ? `Export Blocked (${complianceBoundary})`
+                : 'Export ISO 21031 Audit (JSON)'}
+            </span>
           </button>
         </div>
 
