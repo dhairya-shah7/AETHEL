@@ -1217,3 +1217,175 @@ export async function evaluateSpatialDispatch(params: {
     timestamp: Date.now() / 1000
   };
 }
+
+export interface FleetGpuProfile {
+  id: 'g5.12xlarge' | 'p4d.24xlarge';
+  label: string;
+  hourly_usd: number;
+  active_watts: number;
+  idle_watts: number;
+}
+
+export interface FleetWorkloadProfile {
+  id: 'live_chat' | 'batch_rag' | 'code_sql';
+  label: string;
+  default_acceptance_rate: number;
+  spot_discount_factor: number;
+  spot_guardrail_note: string;
+}
+
+export const FLEET_GPU_CATALOG: Record<FleetGpuProfile['id'], FleetGpuProfile> = {
+  'g5.12xlarge': {
+    id: 'g5.12xlarge',
+    label: 'AWS g5.12xlarge (4× A10G)',
+    hourly_usd: 5.67,
+    active_watts: 1200,
+    idle_watts: 280
+  },
+  'p4d.24xlarge': {
+    id: 'p4d.24xlarge',
+    label: 'AWS p4d.24xlarge (8× A100)',
+    hourly_usd: 32.77,
+    active_watts: 3200,
+    idle_watts: 680
+  }
+};
+
+export const FLEET_WORKLOAD_PROFILES: Record<FleetWorkloadProfile['id'], FleetWorkloadProfile> = {
+  live_chat: {
+    id: 'live_chat',
+    label: 'Live Healthcare Chat (SLA Strict)',
+    default_acceptance_rate: 76,
+    spot_discount_factor: 0.65,
+    spot_guardrail_note:
+      'Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.'
+  },
+  batch_rag: {
+    id: 'batch_rag',
+    label: 'Nightly RAG & Fine-Tuning (Async)',
+    default_acceptance_rate: 72,
+    spot_discount_factor: 0.30,
+    spot_guardrail_note:
+      '2-min metadata eviction listener flushes S3 checkpoints with zero lost progress.'
+  },
+  code_sql: {
+    id: 'code_sql',
+    label: 'Structured Code / SQL Generation',
+    default_acceptance_rate: 84,
+    spot_discount_factor: 0.65,
+    spot_guardrail_note:
+      'Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.'
+  }
+};
+
+export interface FleetOptimizationResult {
+  gpu: FleetGpuProfile;
+  workload: FleetWorkloadProfile;
+  baseline_monthly_bill_usd: number;
+  optimized_monthly_bill_usd: number;
+  bill_savings_pct: number;
+  baseline_daily_kwh: number;
+  optimized_daily_kwh: number;
+  power_savings_pct: number;
+  batching_throughput_mult: number;
+  speculative_active: boolean;
+  speculative_speedup: number;
+  spot_discount_pct: number;
+}
+
+export function evaluateFleetOptimization(params: {
+  gpuId: FleetGpuProfile['id'];
+  workloadId: FleetWorkloadProfile['id'];
+  idleHoursPerDay: number;
+  enableAutoSleep: boolean;
+  enableSpotArb: boolean;
+  enableSpeculative: boolean;
+  specAcceptanceRate: number;
+}): FleetOptimizationResult {
+  const gpu = FLEET_GPU_CATALOG[params.gpuId];
+  const workload = FLEET_WORKLOAD_PROFILES[params.workloadId];
+
+  const activeHoursPerDay = 24 - params.idleHoursPerDay;
+  const baselineMonthlyBill = Math.round(gpu.hourly_usd * 24 * 30);
+  const baselineDailyKwh =
+    Math.round(((activeHoursPerDay * gpu.active_watts + params.idleHoursPerDay * gpu.idle_watts) / 1000) * 10) / 10;
+
+  const warmBufferRatio = 0.08;
+  const effectiveHoursPerDay = params.enableAutoSleep
+    ? activeHoursPerDay + params.idleHoursPerDay * warmBufferRatio
+    : 24;
+  const batchingThroughputMult = params.enableAutoSleep ? 5.2 : 1.0;
+
+  const spotDiscountFactor = params.enableSpotArb ? workload.spot_discount_factor : 1.0;
+  const spotDiscountPct = Math.round((1 - spotDiscountFactor) * 100);
+
+  const speculativeActive = params.enableSpeculative && params.specAcceptanceRate >= 50;
+  const speculativeComputeFactor = speculativeActive
+    ? Math.max(0.55, 1 - (params.specAcceptanceRate / 100) * 0.48)
+    : 1.0;
+  const speculativeSpeedup = speculativeActive
+    ? Math.round((1 / speculativeComputeFactor) * 10) / 10
+    : 1.0;
+
+  const optimizedMonthlyBill = Math.round(
+    gpu.hourly_usd * effectiveHoursPerDay * 30 * spotDiscountFactor * speculativeComputeFactor
+  );
+  const billSavingsPct =
+    Math.round(((baselineMonthlyBill - optimizedMonthlyBill) / baselineMonthlyBill) * 1000) / 10;
+
+  const optimizedActiveKwh = (activeHoursPerDay * gpu.active_watts * speculativeComputeFactor) / 1000;
+  const optimizedIdleKwh = params.enableAutoSleep
+    ? (params.idleHoursPerDay * warmBufferRatio * gpu.idle_watts) / 1000
+    : (params.idleHoursPerDay * gpu.idle_watts) / 1000;
+  const optimizedDailyKwh = Math.round((optimizedActiveKwh + optimizedIdleKwh) * 10) / 10;
+  const powerSavingsPct =
+    Math.round(((baselineDailyKwh - optimizedDailyKwh) / baselineDailyKwh) * 1000) / 10;
+
+  return {
+    gpu,
+    workload,
+    baseline_monthly_bill_usd: baselineMonthlyBill,
+    optimized_monthly_bill_usd: optimizedMonthlyBill,
+    bill_savings_pct: billSavingsPct,
+    baseline_daily_kwh: baselineDailyKwh,
+    optimized_daily_kwh: optimizedDailyKwh,
+    power_savings_pct: powerSavingsPct,
+    batching_throughput_mult: batchingThroughputMult,
+    speculative_active: speculativeActive,
+    speculative_speedup: speculativeSpeedup,
+    spot_discount_pct: spotDiscountPct
+  };
+}
+
+export async function fetchFleetOptimization(params: {
+  gpuId: FleetGpuProfile['id'];
+  workloadId: FleetWorkloadProfile['id'];
+  idleHoursPerDay: number;
+  enableAutoSleep: boolean;
+  enableSpotArb: boolean;
+  enableSpeculative: boolean;
+  specAcceptanceRate: number;
+}): Promise<FleetOptimizationResult> {
+  try {
+    const res = await fetch(`${API_BASE}/api/engine/fleet-optimize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gpu_id: params.gpuId,
+        workload_id: params.workloadId,
+        idle_hours_per_day: params.idleHoursPerDay,
+        enable_auto_sleep: params.enableAutoSleep,
+        enable_spot_arb: params.enableSpotArb,
+        enable_speculative: params.enableSpeculative,
+        spec_acceptance_rate: params.specAcceptanceRate
+      }),
+      signal: AbortSignal.timeout(2500)
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch {
+    // Graceful local fallback when backend is offline
+  }
+  return evaluateFleetOptimization(params);
+}

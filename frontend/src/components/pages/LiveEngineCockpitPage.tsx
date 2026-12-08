@@ -5,31 +5,29 @@ import {
   Pause, 
   RotateCcw, 
   Zap, 
-  Activity, 
-  Database, 
-  Terminal, 
-  CheckCircle2, 
   AlertTriangle, 
-  Flame, 
-  TrendingDown, 
   ShieldCheck,
   Server,
   ArrowRight,
   Brain,
-  Layers,
-  Sparkles,
-  Lock,
-  ArrowUpRight
+  Moon,
+  Gauge,
+  ExternalLink
 } from 'lucide-react';
 import { 
   executeAdaptivePrecisionBenchmark,
-  routeWorkloadPrompt,
   fetchTraceFrame, 
   fetchTraceDatasets, 
   AdaptiveBenchmarkResult,
-  SemanticRoutingResult,
   TraceFrameResult, 
-  DatasetMetadata 
+  DatasetMetadata,
+  FLEET_GPU_CATALOG,
+  FLEET_WORKLOAD_PROFILES,
+  evaluateFleetOptimization,
+  fetchFleetOptimization,
+  FleetOptimizationResult,
+  FleetGpuProfile,
+  FleetWorkloadProfile
 } from '../../services/api';
 
 interface LiveEngineCockpitPageProps {
@@ -42,7 +40,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
   onNavigateNext
 }) => {
   // Top Sub-view Selector
-  const [activeView, setActiveView] = useState<'precision' | 'router' | 'replayer'>('precision');
+  const [activeView, setActiveView] = useState<'precision' | 'fleet' | 'replayer'>('precision');
 
   // ----------------- SECTION 1: ADAPTIVE PRECISION & ACCURACY GATE STATE -----------------
   const [benchmarkLoading, setBenchmarkLoading] = useState<boolean>(false);
@@ -54,12 +52,16 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
     '[READY] Multi-precision candidate explorer and Cosine-Similarity accuracy gate armed.'
   ]);
 
-  // ----------------- SECTION 2: SEMANTIC MODEL ROUTER STATE -----------------
-  const [routerPrompt, setRouterPrompt] = useState<string>('Classify whether this support ticket is billing or technical outage.');
-  const [routerLoading, setRouterLoading] = useState<boolean>(false);
-  const [routingResult, setRoutingResult] = useState<(SemanticRoutingResult & { live_inference?: any }) | null>(null);
-  const [executeLiveLlm, setExecuteLiveLlm] = useState<boolean>(false);
-  const [groqApiKey, setGroqApiKey] = useState<string>('');
+  // ----------------- SECTION 2: FLEET AUTO-SLEEP, SPOT & SPECULATIVE ENGINE STATE -----------------
+  const [fleetWorkload, setFleetWorkload] = useState<FleetWorkloadProfile['id']>('live_chat');
+  const [idleHoursPerDay, setIdleHoursPerDay] = useState<number>(10);
+  const [gpuProfile, setGpuProfile] = useState<FleetGpuProfile['id']>('g5.12xlarge');
+  const [enableAutoSleep, setEnableAutoSleep] = useState<boolean>(true);
+  const [enableSpotArb, setEnableSpotArb] = useState<boolean>(true);
+  const [enableSpeculative, setEnableSpeculative] = useState<boolean>(true);
+  const [specAcceptanceRate, setSpecAcceptanceRate] = useState<number>(
+    FLEET_WORKLOAD_PROFILES.live_chat.default_acceptance_rate
+  );
 
   // ----------------- SECTION 3: TRACE REPLAYER STATE -----------------
   const [selectedDataset, setSelectedDataset] = useState<string>('alibaba_pai_gpu');
@@ -73,8 +75,6 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
   useEffect(() => {
     fetchTraceDatasets().then(setDatasets);
     fetchTraceFrame(0, selectedDataset).then(setTraceFrame);
-    // Initial prompt routing run
-    routeWorkloadPrompt(routerPrompt).then(setRoutingResult);
   }, [selectedDataset]);
 
   // Trace player tick
@@ -125,16 +125,45 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
     }
   };
 
-  const handleRoutePrompt = async (promptToRoute?: string) => {
-    const text = promptToRoute !== undefined ? promptToRoute : routerPrompt;
-    setRouterLoading(true);
-    try {
-      const res = await routeWorkloadPrompt(text, executeLiveLlm, groqApiKey);
-      setRoutingResult(res);
-    } finally {
-      setRouterLoading(false);
+  const [fleetResult, setFleetResult] = useState<FleetOptimizationResult>(() =>
+    evaluateFleetOptimization({
+      gpuId: gpuProfile,
+      workloadId: fleetWorkload,
+      idleHoursPerDay,
+      enableAutoSleep,
+      enableSpotArb,
+      enableSpeculative,
+      specAcceptanceRate
+    })
+  );
+
+  useEffect(() => {
+    const params = {
+      gpuId: gpuProfile,
+      workloadId: fleetWorkload,
+      idleHoursPerDay,
+      enableAutoSleep,
+      enableSpotArb,
+      enableSpeculative,
+      specAcceptanceRate
+    };
+    setFleetResult(evaluateFleetOptimization(params));
+    if (activeView === 'fleet') {
+      fetchFleetOptimization(params).then(setFleetResult);
     }
-  };
+  }, [
+    activeView,
+    gpuProfile,
+    fleetWorkload,
+    idleHoursPerDay,
+    enableAutoSleep,
+    enableSpotArb,
+    enableSpeculative,
+    specAcceptanceRate
+  ]);
+  const batchingThroughputMult = fleetResult.batching_throughput_mult;
+  const speculativeActive = fleetResult.speculative_active;
+  const speculativeSpeedup = fleetResult.speculative_speedup;
 
   const handleSeek = (newSec: number) => {
     setPlaybackSec(newSec);
@@ -176,7 +205,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               Live Silicon & Compute Intelligence
             </h1>
             <p style={{ fontSize: 13, margin: '2px 0 0 0', color: 'var(--c-sage)' }}>
-              Real PyTorch precision compilation with mathematical accuracy gates, semantic task routing, and cluster trace replay.
+              Real PyTorch quantization, fleet auto-sleep, spot arbitration, speculative decoding, and cluster trace replay.
             </p>
           </div>
         </div>
@@ -235,16 +264,16 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
         </button>
 
         <button
-          onClick={() => setActiveView('router')}
+          onClick={() => setActiveView('fleet')}
           style={{
             flex: '1 1 200px',
-            background: activeView === 'router' ? 'rgba(187, 244, 81, 0.18)' : 'transparent',
-            color: activeView === 'router' ? '#bbf451' : 'var(--c-sage)',
-            border: activeView === 'router' ? '1px solid rgba(187, 244, 81, 0.45)' : '1px solid transparent',
+            background: activeView === 'fleet' ? 'rgba(187, 244, 81, 0.18)' : 'transparent',
+            color: activeView === 'fleet' ? '#bbf451' : 'var(--c-sage)',
+            border: activeView === 'fleet' ? '1px solid rgba(187, 244, 81, 0.45)' : '1px solid transparent',
             borderRadius: 10,
             padding: '10px 16px',
             fontSize: 13,
-            fontWeight: activeView === 'router' ? 800 : 600,
+            fontWeight: activeView === 'fleet' ? 800 : 600,
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
@@ -253,8 +282,8 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
             transition: 'all 0.2s ease'
           }}
         >
-          <Brain size={16} />
-          <span>2. Semantic Model Router & Cache</span>
+          <Moon size={16} />
+          <span>2. Auto-Sleep, Spot & Speculative</span>
         </button>
 
         <button
@@ -477,272 +506,324 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
       )}
 
       {/* ========================================================================= */}
-      {/* VIEW 2: SEMANTIC MODEL ROUTER & PREFIX CACHE */}
+      {/* VIEW 2: FLEET AUTO-SLEEP, SPOT ARBITRATION & SPECULATIVE DECODING ENGINE  */}
       {/* ========================================================================= */}
-      {activeView === 'router' && (
+      {activeView === 'fleet' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="liquid-card" style={{ padding: 24, minWidth: 0 }}>
-            <div style={{ marginBottom: 16 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#bbf451' }}>
-                COMPUTE INTELLIGENCE: STOPPING 70B ENTERPRISE OVERSPEND
-              </span>
-              <h3 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
-                Autonomous Semantic Task Router & Prefix Cache
-              </h3>
-              <p style={{ fontSize: 13, color: 'var(--c-sage)', marginTop: 4 }}>
-                70% of enterprise queries are trivial extractions that waste millions burning 70B models. AETHEL dynamically routes queries to the optimal parameter tier.
-              </p>
-            </div>
-
-            {/* Quick Test Presets */}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-              <span style={{ fontSize: 11, color: 'var(--c-sage)', alignSelf: 'center' }}>Test Presets:</span>
-              {[
-                { label: 'Trivial: Classification', text: 'Classify whether this support ticket is billing or technical outage.' },
-                { label: 'Medium: Summarization', text: 'Summarize the key cloud computing cost trends and hardware lifecycle metrics from this PDF document.' },
-                { label: 'Heavy: Deep Reasoning', text: 'Derive the mathematical proof for distributed tensor parallelism and write the PyTorch CUDA backward pass.' }
-              ].map((p, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    setRouterPrompt(p.text);
-                    handleRoutePrompt(p.text);
-                  }}
-                  style={{
-                    background: 'rgba(2, 13, 14, 0.65)',
-                    border: '1px solid rgba(142, 182, 155, 0.3)',
-                    color: '#DAF1DE',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    padding: '4px 10px',
-                    borderRadius: 8,
-                    cursor: 'pointer'
-                  }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Live LLM Execution Controls */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap', fontSize: 12 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#DAF1DE', cursor: 'pointer', fontWeight: 700 }}>
-                <input
-                  type="checkbox"
-                  checked={executeLiveLlm}
-                  onChange={(e) => setExecuteLiveLlm(e.target.checked)}
-                  style={{ accentColor: '#bbf451' }}
-                />
-                <span>Generate Real AI Answer (Ollama on T4 / Groq API)</span>
-              </label>
-              {executeLiveLlm && (
-                <input
-                  type="password"
-                  value={groqApiKey}
-                  onChange={(e) => setGroqApiKey(e.target.value)}
-                  placeholder="Optional Groq API Key (leave blank if Ollama is on T4)"
-                  style={{
-                    flex: '1 1 240px',
-                    maxWidth: 360,
-                    padding: '6px 12px',
-                    borderRadius: 8,
-                    background: 'rgba(2, 13, 14, 0.85)',
-                    border: '1px solid rgba(142, 182, 155, 0.3)',
-                    color: '#FFFFFF',
-                    fontSize: 11,
-                    outline: 'none'
-                  }}
-                />
-              )}
-            </div>
-
-            {/* Interactive Prompt Box */}
-            <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                value={routerPrompt}
-                onChange={(e) => setRouterPrompt(e.target.value)}
-                placeholder="Enter any AI prompt to test autonomous routing..."
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+              <div>
+                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#bbf451' }}>
+                  FLEET & DECODING OPTIMIZER • ZERO-DRIFT GUARDRAILS
+                </span>
+                <h3 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
+                  Idle GPU Auto-Sleep, Spot Arbitration & Speculative Decoding
+                </h3>
+                <p style={{ fontSize: 13, color: 'var(--c-sage)', marginTop: 4 }}>
+                  Eliminate 24/7 idle GPU spend, dispatch async workloads to Spot silicon with 2-min eviction checkpointing, and accelerate 70B generation with draft-model verification.
+                </p>
+              </div>
+              <a
+                href="https://novacare-indol.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
                 style={{
-                  flex: '1 1 240px',
-                  minWidth: 0,
-                  background: 'rgba(2, 13, 14, 0.85)',
-                  border: '1px solid rgba(35, 83, 71, 0.6)',
-                  borderRadius: 12,
-                  padding: '12px 16px',
-                  color: '#FFFFFF',
-                  fontSize: 13,
-                  outline: 'none'
-                }}
-              />
-              <button
-                onClick={() => handleRoutePrompt()}
-                disabled={routerLoading}
-                className="neon-pill-btn"
-                style={{
-                  padding: '12px 24px',
-                  fontSize: 13,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '8px 14px',
+                  borderRadius: 999,
+                  background: 'rgba(56, 189, 248, 0.14)',
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  color: '#38bdf8',
+                  fontSize: 11,
                   fontWeight: 800,
-                  cursor: routerLoading ? 'not-allowed' : 'pointer'
+                  textDecoration: 'none'
                 }}
               >
-                {routerLoading ? 'Routing...' : 'Analyze & Route'}
-              </button>
+                <Brain size={14} />
+                <span>Semantic Router → NovaCare Live</span>
+                <ExternalLink size={12} />
+              </a>
             </div>
 
-            {/* Routing Decision Output */}
-            {routingResult && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16 }}>
-                {/* Decision Card */}
-                <div style={{
-                  background: 'rgba(2, 13, 14, 0.75)',
-                  border: '1px solid rgba(187, 244, 81, 0.45)',
-                  borderRadius: 14,
-                  padding: 18,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10
-                }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#bbf451', letterSpacing: 1 }}>
-                    AUTONOMOUS ROUTING DECISION
-                  </div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF' }}>
-                    {routingResult.routing_decision.tier_name}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-                    {routingResult.routing_decision.decision_reason}
-                  </div>
-                  <div style={{ fontSize: 11, color: '#4ade80', marginTop: 4 }}>
-                    Models: {routingResult.routing_decision.candidate_models.join(', ')}
-                  </div>
-                  {routingResult.routing_decision.selected_tier !== 'large_70b' && (
-                    <div style={{
-                      marginTop: 4,
-                      padding: '5px 8px',
-                      borderRadius: 6,
-                      background: 'rgba(187, 244, 81, 0.08)',
-                      border: '1px solid rgba(187, 244, 81, 0.25)',
-                      fontSize: 10,
-                      color: '#DAF1DE'
-                    }}>
-                      🛡️ <strong style={{ color: '#bbf451' }}>Speculative Escalation Armed:</strong> Auto-escalates to 70B if token entropy spikes.
-                    </div>
-                  )}
-                </div>
-
-                {/* Savings vs 70B Card */}
-                <div style={{
-                  background: 'rgba(2, 13, 14, 0.75)',
-                  border: '1px solid rgba(74, 222, 128, 0.4)',
-                  borderRadius: 14,
-                  padding: 18,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10
-                }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#4ade80', letterSpacing: 1 }}>
-                    SAVINGS VS. UNMANAGED 70B WASTE
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 4 }}>
-                    <div>
-                      <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Electricity Used:</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#bbf451' }}>
-                        {routingResult.routing_decision.active_power_watts}W
-                      </div>
-                      <div style={{ fontSize: 10, color: '#4ade80', marginTop: 2 }}>
-                        ↓ {routingResult.autonomous_savings_vs_unmanaged_70b.power_saved_pct}% Power Cut
-                        <div style={{ fontSize: 9.5, color: 'var(--c-sage)' }}>
-                          vs {routingResult.autonomous_savings_vs_unmanaged_70b.baseline_70b_power_watts || 375}W on 70B
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Cost per 1M Tokens:</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#FFFFFF' }}>
-                        ${routingResult.routing_decision.cost_per_m_tokens_usd.toFixed(2)}
-                      </div>
-                      <div style={{ fontSize: 10, color: '#4ade80', marginTop: 2 }}>
-                        ↓ {routingResult.autonomous_savings_vs_unmanaged_70b.cost_saved_pct}% Cost Cut
-                        <div style={{ fontSize: 9.5, color: 'var(--c-sage)' }}>
-                          vs $1.80 on 70B
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ fontSize: 10.5, color: 'var(--c-sage)', marginTop: 2, borderTop: '1px solid rgba(35, 83, 71, 0.4)', paddingTop: 6 }}>
-                    {routingResult.routing_decision.selected_tier === 'large_70b' ? (
-                      <>
-                        <strong style={{ color: '#bbf451' }}>Accuracy Protected:</strong> Complex reasoning/code requires full 70B capacity — 0% quality compromise.
-                      </>
-                    ) : (
-                      <>
-                        Unmanaged setups burn <strong style={{ color: '#fca5a5' }}>+{routingResult.autonomous_savings_vs_unmanaged_70b.power_saved_watts}W</strong> on this query with 0 extra accuracy.
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Prefix Caching Card */}
-                <div style={{
-                  background: 'rgba(2, 13, 14, 0.75)',
-                  border: '1px solid rgba(56, 189, 248, 0.4)',
-                  borderRadius: 14,
-                  padding: 18,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#38bdf8', letterSpacing: 1 }}>
-                      SMART MEMORY REPLAY (PREFIX CACHE)
-                    </div>
-                    <span style={{ fontSize: 9.5, padding: '2px 6px', borderRadius: 6, background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}>
-                      INSTANT HIT
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 12, color: '#DAF1DE' }}>
-                    System Instructions Reused: <strong style={{ color: '#FFFFFF', fontSize: 14 }}>{routingResult.prefix_cache.prefill_tokens_reused} tokens</strong>
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--c-sage)', lineHeight: 1.4 }}>
-                    Enterprise system prompt & safety guidelines retrieved directly from GPU cache. Zero recalculation needed.
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#38bdf8', marginTop: 2, borderTop: '1px solid rgba(56, 189, 248, 0.2)', paddingTop: 6 }}>
-                    <span>Memory Saved: {routingResult.prefix_cache.cache_memory_saved_kb} KB</span>
-                    <span style={{ fontFamily: 'monospace' }}>Sig: {routingResult.prefix_cache.prefix_hash}</span>
-                  </div>
-                </div>
+            {/* Fleet Configuration Controls */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: 14, marginBottom: 20 }}>
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>Workload Class</label>
+                <select
+                  value={fleetWorkload}
+                  onChange={(e) => {
+                    const next = e.target.value as FleetWorkloadProfile['id'];
+                    setFleetWorkload(next);
+                    setSpecAcceptanceRate(FLEET_WORKLOAD_PROFILES[next].default_acceptance_rate);
+                  }}
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: 8, background: 'rgba(2,13,14,0.85)', border: '1px solid rgba(142,182,155,0.3)', color: '#FFFFFF', fontSize: 12 }}
+                >
+                  {Object.values(FLEET_WORKLOAD_PROFILES).map((w) => (
+                    <option key={w.id} value={w.id}>{w.label}</option>
+                  ))}
+                </select>
               </div>
-            )}
 
-            {/* Real Live AI Response Panel (When Live Inference Executed) */}
-            {routingResult?.live_inference && (
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>GPU Fleet Tier</label>
+                <select
+                  value={gpuProfile}
+                  onChange={(e) => setGpuProfile(e.target.value as FleetGpuProfile['id'])}
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: 8, background: 'rgba(2,13,14,0.85)', border: '1px solid rgba(142,182,155,0.3)', color: '#FFFFFF', fontSize: 12 }}
+                >
+                  {Object.values(FLEET_GPU_CATALOG).map((g) => (
+                    <option key={g.id} value={g.id}>{g.label} • ${g.hourly_usd}/hr</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>
+                  Off-Peak Idle Hours: <strong style={{ color: '#bbf451' }}>{idleHoursPerDay} hrs/day</strong>
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={18}
+                  step={1}
+                  value={idleHoursPerDay}
+                  onChange={(e) => setIdleHoursPerDay(parseInt(e.target.value, 10))}
+                  style={{ width: '100%', accentColor: '#bbf451', marginTop: 8 }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: 11, color: 'var(--c-sage)', display: 'block', marginBottom: 4 }}>
+                  Draft Acceptance Rate (α): <strong style={{ color: specAcceptanceRate >= 50 ? '#bbf451' : '#fbbf24' }}>{specAcceptanceRate}%</strong>
+                </label>
+                <input
+                  type="range"
+                  min={30}
+                  max={92}
+                  step={2}
+                  value={specAcceptanceRate}
+                  onChange={(e) => setSpecAcceptanceRate(parseInt(e.target.value, 10))}
+                  style={{ width: '100%', accentColor: '#bbf451', marginTop: 8 }}
+                />
+              </div>
+            </div>
+
+            {/* 3 Interactive Optimization Lever Cards with Real Guardrails */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 14, marginBottom: 20 }}>
+              {/* Card #4: Auto-Sleep + Continuous Batching */}
               <div style={{
-                marginTop: 16,
-                padding: 16,
+                background: 'rgba(2, 13, 14, 0.78)',
+                border: enableAutoSleep ? '1px solid rgba(187, 244, 81, 0.45)' : '1px solid rgba(142, 182, 155, 0.25)',
                 borderRadius: 14,
-                background: 'rgba(2, 13, 14, 0.85)',
-                border: routingResult.live_inference.executed
-                  ? '1px solid rgba(187, 244, 81, 0.45)'
-                  : '1px solid rgba(251, 191, 36, 0.4)'
+                padding: 16,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10
               }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: '#bbf451', letterSpacing: 1 }}>
-                    LIVE INFERENCE OUTPUT • {routingResult.live_inference.provider}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: '#bbf451', letterSpacing: 0.8 }}>
+                    #4 AUTO-SLEEP + BATCHING
                   </span>
-                  {routingResult.live_inference.executed && (
-                    <span style={{ fontSize: 11, color: '#4ade80', fontWeight: 700 }}>
-                      Model: {routingResult.live_inference.model_used} • {routingResult.live_inference.actual_latency_ms} ms • {routingResult.live_inference.total_tokens} tokens
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEnableAutoSleep((v) => !v)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      border: 'none',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      background: enableAutoSleep ? '#bbf451' : 'rgba(142, 182, 155, 0.2)',
+                      color: enableAutoSleep ? '#051f20' : '#DAF1DE'
+                    }}
+                  >
+                    {enableAutoSleep ? 'ARMED' : 'OFF'}
+                  </button>
                 </div>
-                <div style={{ fontSize: 13, color: '#DAF1DE', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
-                  {routingResult.live_inference.executed
-                    ? routingResult.live_inference.response_text
-                    : (routingResult.live_inference.error || routingResult.live_inference.note)}
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
+                  {enableAutoSleep ? `${batchingThroughputMult}× Throughput • ${idleHoursPerDay}h Idle Cut` : '24/7 Always-On (Unbatched)'}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)', lineHeight: 1.45 }}>
+                  Scales idle replicas to zero off-peak while vLLM iteration-level batching packs concurrent users onto active GPUs.
+                </div>
+                <div style={{
+                  marginTop: 'auto',
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: 'rgba(187, 244, 81, 0.08)',
+                  border: '1px solid rgba(187, 244, 81, 0.22)',
+                  fontSize: 10.5,
+                  color: '#DAF1DE'
+                }}>
+                  <strong style={{ color: '#bbf451' }}>Guardrail:</strong> Predictive Pre-Warming + Hot 8B Fallback prevents 30s cold starts; p95 SLA caps batch wait.
                 </div>
               </div>
-            )}
+
+              {/* Card #5: Spot / Preemptible Arbitration */}
+              <div style={{
+                background: 'rgba(2, 13, 14, 0.78)',
+                border: enableSpotArb ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid rgba(142, 182, 155, 0.25)',
+                borderRadius: 14,
+                padding: 16,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', letterSpacing: 0.8 }}>
+                    #5 SPOT GPU ARBITRATION
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEnableSpotArb((v) => !v)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      border: 'none',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      background: enableSpotArb ? '#38bdf8' : 'rgba(142, 182, 155, 0.2)',
+                      color: enableSpotArb ? '#051f20' : '#DAF1DE'
+                    }}
+                  >
+                    {enableSpotArb ? 'ARMED' : 'OFF'}
+                  </button>
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
+                  {!enableSpotArb
+                    ? '100% On-Demand Pricing'
+                    : fleetWorkload === 'batch_rag'
+                    ? `-${fleetResult.spot_discount_pct}% Spot Rate (Full Async Spot)`
+                    : `-${fleetResult.spot_discount_pct}% Hybrid Pool (On-Demand + Spot)`}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)', lineHeight: 1.45 }}>
+                  Polls multi-AZ Spot prices and dispatches fault-tolerant compute to preemptible GPUs with S3 checkpointing.
+                </div>
+                <div style={{
+                  marginTop: 'auto',
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: fleetWorkload === 'batch_rag' ? 'rgba(56, 189, 248, 0.08)' : 'rgba(251, 191, 36, 0.08)',
+                  border: fleetWorkload === 'batch_rag' ? '1px solid rgba(56, 189, 248, 0.25)' : '1px solid rgba(251, 191, 36, 0.3)',
+                  fontSize: 10.5,
+                  color: '#DAF1DE'
+                }}>
+                  <strong style={{ color: fleetWorkload === 'batch_rag' ? '#38bdf8' : '#fbbf24' }}>Guardrail:</strong>{' '}
+                  {fleetResult.workload.spot_guardrail_note}
+                </div>
+              </div>
+
+              {/* Card #6: Speculative Decoding */}
+              <div style={{
+                background: 'rgba(2, 13, 14, 0.78)',
+                border: speculativeActive
+                  ? '1px solid rgba(74, 222, 128, 0.45)'
+                  : enableSpeculative
+                  ? '1px solid rgba(251, 191, 36, 0.45)'
+                  : '1px solid rgba(142, 182, 155, 0.25)',
+                borderRadius: 14,
+                padding: 16,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: '#4ade80', letterSpacing: 0.8 }}>
+                    #6 SPECULATIVE DECODING
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEnableSpeculative((v) => !v)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      border: 'none',
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      background: enableSpeculative ? '#4ade80' : 'rgba(142, 182, 155, 0.2)',
+                      color: enableSpeculative ? '#051f20' : '#DAF1DE'
+                    }}
+                  >
+                    {enableSpeculative ? (speculativeActive ? 'ACTIVE' : 'BYPASSED') : 'OFF'}
+                  </button>
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
+                  {!enableSpeculative
+                    ? '1.0× Standard Autoregressive'
+                    : speculativeActive
+                    ? `${speculativeSpeedup}× Faster • Parallel 70B Verify`
+                    : 'Auto-Bypassed (α < 50%)'}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)', lineHeight: 1.45 }}>
+                  1.5B EAGLE draft head proposes 4–5 tokens; 70B verifier validates them in one parallel pass.
+                </div>
+                <div style={{
+                  marginTop: 'auto',
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  background: speculativeActive ? 'rgba(74, 222, 128, 0.08)' : 'rgba(251, 191, 36, 0.1)',
+                  border: speculativeActive ? '1px solid rgba(74, 222, 128, 0.25)' : '1px solid rgba(251, 191, 36, 0.35)',
+                  fontSize: 10.5,
+                  color: '#DAF1DE'
+                }}>
+                  <strong style={{ color: speculativeActive ? '#4ade80' : '#fbbf24' }}>Guardrail:</strong>{' '}
+                  {speculativeActive
+                    ? `EAGLE draft head (<5% VRAM) active at α=${specAcceptanceRate}%.`
+                    : `Acceptance α=${specAcceptanceRate}% (<50%): Draft bypassed automatically to avoid wasted compute.`}
+                </div>
+              </div>
+            </div>
+
+            {/* Combined Multiplicative Impact Summary */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+              gap: 14,
+              padding: 18,
+              borderRadius: 14,
+              background: 'rgba(2, 13, 14, 0.85)',
+              border: '1px solid rgba(187, 244, 81, 0.35)'
+            }}>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Projected Monthly GPU Bill ({fleetResult.gpu.label})</div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 4 }}>
+                  <span style={{ fontSize: 24, fontWeight: 900, color: '#bbf451' }}>${fleetResult.optimized_monthly_bill_usd.toLocaleString()}</span>
+                  <span style={{ fontSize: 12, color: '#fca5a5', textDecoration: 'line-through' }}>${fleetResult.baseline_monthly_bill_usd.toLocaleString()}</span>
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#4ade80', marginTop: 2 }}>
+                  ↓ {fleetResult.bill_savings_pct}% Net Spend Reduction (Multiplicative)
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Daily Fleet Energy Consumption</div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 4 }}>
+                  <span style={{ fontSize: 24, fontWeight: 900, color: '#38bdf8' }}>{fleetResult.optimized_daily_kwh} kWh</span>
+                  <span style={{ fontSize: 12, color: '#fca5a5', textDecoration: 'line-through' }}>{fleetResult.baseline_daily_kwh} kWh</span>
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#38bdf8', marginTop: 2 }}>
+                  ↓ {fleetResult.power_savings_pct}% GPU Power & Scope 2 Carbon Cut
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Effective Speed & Capacity</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                  <Gauge size={22} color="#4ade80" />
+                  <span style={{ fontSize: 24, fontWeight: 900, color: '#FFFFFF' }}>
+                    {speculativeSpeedup}× Speed • {batchingThroughputMult}× Batch
+                  </span>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)', marginTop: 2 }}>
+                  0% accuracy drift — all guardrails armed
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

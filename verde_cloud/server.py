@@ -3,9 +3,11 @@ import sys
 import time
 import math
 import asyncio
+from collections import defaultdict, deque
 from typing import Optional, Dict, Any, List
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Query
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Ensure local verde_cloud package can be imported
@@ -24,6 +26,7 @@ from verde_cloud.engine.trace_player import TracePlayer
 from verde_cloud.engine.workload_compiler import SemanticModelRouter, ToolReplacementArbiter, LiveInferenceGateway
 from verde_cloud.engine.carbon_arbiter import SpatialCarbonArbiter
 from verde_cloud.data.traces.dataset_registry import AUTHENTICATED_DATASETS
+from verde_cloud import db
 
 app = FastAPI(
     title="AETHEL GreenOps Engine API",
@@ -39,6 +42,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Sliding-window per-IP rate limiter (protects inference/routing endpoints from abuse)
+RATE_LIMIT_PER_MIN = int(os.environ.get("AETHEL_RATE_LIMIT_PER_MIN", "120"))
+_RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    if request.url.path != "/api/health" and RATE_LIMIT_PER_MIN > 0:
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.time()
+        bucket = _RATE_BUCKETS[client_ip]
+        while bucket and (now - bucket[0]) > 60.0:
+            bucket.popleft()
+        if len(bucket) >= RATE_LIMIT_PER_MIN:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": f"Rate limit exceeded ({RATE_LIMIT_PER_MIN} requests/min)."},
+            )
+        bucket.append(now)
+    return await call_next(request)
 
 # ----------------- Models -----------------
 class ProfileRequest(BaseModel):
@@ -112,15 +136,60 @@ class PromptRouteRequest(BaseModel):
     execute_live: bool = False
     api_key: Optional[str] = None
 
-# Live 5% Control Group vs 95% AETHEL-Optimized FinOps Ledger
-ab_ledger: Dict[str, Any] = {
-    "total_requests": 0,
-    "control_group_5pct": 0,
-    "aethel_optimized_95pct": 0,
-    "cumulative_watts_saved": 0.0,
-    "cumulative_cost_saved_per_1m_usd": 0.0,
-    "last_cohort": "AETHEL_95"
+# Live 5% Control Group vs 95% AETHEL-Optimized FinOps Ledger (persisted in SQLite)
+db.init_db()
+ab_ledger: Dict[str, Any] = db.load_ab_ledger()
+
+FLEET_GPU_CATALOG: Dict[str, Dict[str, Any]] = {
+    "g5.12xlarge": {
+        "id": "g5.12xlarge",
+        "label": "AWS g5.12xlarge (4× A10G)",
+        "hourly_usd": 5.67,
+        "active_watts": 1200,
+        "idle_watts": 280,
+    },
+    "p4d.24xlarge": {
+        "id": "p4d.24xlarge",
+        "label": "AWS p4d.24xlarge (8× A100)",
+        "hourly_usd": 32.77,
+        "active_watts": 3200,
+        "idle_watts": 680,
+    },
 }
+
+FLEET_WORKLOAD_PROFILES: Dict[str, Dict[str, Any]] = {
+    "live_chat": {
+        "id": "live_chat",
+        "label": "Live Healthcare Chat (SLA Strict)",
+        "default_acceptance_rate": 76,
+        "spot_discount_factor": 0.65,
+        "spot_guardrail_note": "Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.",
+    },
+    "batch_rag": {
+        "id": "batch_rag",
+        "label": "Nightly RAG & Fine-Tuning (Async)",
+        "default_acceptance_rate": 72,
+        "spot_discount_factor": 0.30,
+        "spot_guardrail_note": "2-min metadata eviction listener flushes S3 checkpoints with zero lost progress.",
+    },
+    "code_sql": {
+        "id": "code_sql",
+        "label": "Structured Code / SQL Generation",
+        "default_acceptance_rate": 84,
+        "spot_discount_factor": 0.65,
+        "spot_guardrail_note": "Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.",
+    },
+}
+
+
+class FleetOptimizeRequest(BaseModel):
+    gpu_id: str = "g5.12xlarge"
+    workload_id: str = "live_chat"
+    idle_hours_per_day: int = Field(default=10, ge=0, le=18)
+    enable_auto_sleep: bool = True
+    enable_spot_arb: bool = True
+    enable_speculative: bool = True
+    spec_acceptance_rate: int = Field(default=76, ge=30, le=95)
 
 class SpatialDispatchRequest(BaseModel):
     workload_kwh: float = Field(default=120.0, ge=1.0)
@@ -509,7 +578,16 @@ def run_adaptive_benchmark(req: AdaptiveBenchmarkRequest = AdaptiveBenchmarkRequ
 
 @app.post("/api/engine/route-workload")
 def route_workload(req: PromptRouteRequest):
-    """Analyzes prompt complexity, updates 5%/95% A/B ledger, and optionally executes live LLM inference."""
+    """Analyzes prompt complexity, updates 5%/95% A/B ledger, caches safe prompts, and optionally runs live LLM."""
+    cache_allowed = db.is_prompt_cacheable(req.prompt) and not (req.execute_live and req.api_key)
+    cache_key = db.make_cache_key(req.prompt, req.session_tier, req.execute_live)
+    if cache_allowed:
+        cached = db.get_cached_prompt_response(cache_key)
+        if cached is not None:
+            cached["cache_hit"] = True
+            cached["ab_ledger"] = dict(ab_ledger)
+            return cached
+
     res = SemanticModelRouter.analyze_prompt_complexity(req.prompt, session_tier=req.session_tier)
     if res.get("success"):
         ab_ledger["total_requests"] += 1
@@ -528,14 +606,109 @@ def route_workload(req: PromptRouteRequest):
                 ab_ledger["cumulative_cost_saved_per_1m_usd"] + cost_saved, 2
             )
 
+        db.save_ab_ledger(ab_ledger)
         res["ab_cohort"] = ab_ledger["last_cohort"]
         res["ab_ledger"] = dict(ab_ledger)
+        res["cache_hit"] = False
 
         if req.execute_live:
             routed_tier = res["routing_decision"]["selected_tier"]
             res["live_inference"] = LiveInferenceGateway.execute(req.prompt, routed_tier, api_key=req.api_key)
 
+        db.record_audit_event(
+            "ROUTE_WORKLOAD",
+            f"tier={res['routing_decision']['selected_tier']} cohort={res['ab_cohort']}",
+            {
+                "tier": res["routing_decision"]["selected_tier"],
+                "power_saved_watts": res["autonomous_savings_vs_unmanaged_70b"]["power_saved_watts"],
+            },
+        )
+
+        can_store_cache = cache_allowed and (
+            not req.execute_live or bool(res.get("live_inference", {}).get("executed"))
+        )
+        if can_store_cache:
+            db.set_cached_prompt_response(cache_key, res)
+
     return res
+
+
+@app.post("/api/engine/fleet-optimize")
+def optimize_fleet(req: FleetOptimizeRequest):
+    """Evaluates Auto-Sleep, Continuous Batching, Spot Arbitration, and Speculative Decoding savings."""
+    gpu = FLEET_GPU_CATALOG.get(req.gpu_id)
+    workload = FLEET_WORKLOAD_PROFILES.get(req.workload_id)
+    if not gpu or not workload:
+        raise HTTPException(status_code=400, detail="Unsupported gpu_id or workload_id")
+
+    active_hours = 24 - req.idle_hours_per_day
+    baseline_monthly_bill = round(gpu["hourly_usd"] * 24 * 30)
+    baseline_daily_kwh = round(
+        ((active_hours * gpu["active_watts"] + req.idle_hours_per_day * gpu["idle_watts"]) / 1000), 1
+    )
+
+    warm_buffer_ratio = 0.08
+    effective_hours = (
+        active_hours + req.idle_hours_per_day * warm_buffer_ratio if req.enable_auto_sleep else 24.0
+    )
+    batching_throughput_mult = 5.2 if req.enable_auto_sleep else 1.0
+
+    spot_discount_factor = workload["spot_discount_factor"] if req.enable_spot_arb else 1.0
+    spot_discount_pct = round((1.0 - spot_discount_factor) * 100)
+
+    speculative_active = req.enable_speculative and req.spec_acceptance_rate >= 50
+    speculative_compute_factor = (
+        max(0.55, 1.0 - (req.spec_acceptance_rate / 100.0) * 0.48) if speculative_active else 1.0
+    )
+    speculative_speedup = round(1.0 / speculative_compute_factor, 1) if speculative_active else 1.0
+
+    optimized_monthly_bill = round(
+        gpu["hourly_usd"] * effective_hours * 30 * spot_discount_factor * speculative_compute_factor
+    )
+    bill_savings_pct = round(
+        ((baseline_monthly_bill - optimized_monthly_bill) / baseline_monthly_bill) * 100, 1
+    )
+
+    optimized_active_kwh = (active_hours * gpu["active_watts"] * speculative_compute_factor) / 1000.0
+    optimized_idle_kwh = (
+        (req.idle_hours_per_day * warm_buffer_ratio * gpu["idle_watts"]) / 1000.0
+        if req.enable_auto_sleep
+        else (req.idle_hours_per_day * gpu["idle_watts"]) / 1000.0
+    )
+    optimized_daily_kwh = round(optimized_active_kwh + optimized_idle_kwh, 1)
+    power_savings_pct = round(((baseline_daily_kwh - optimized_daily_kwh) / baseline_daily_kwh) * 100, 1)
+
+    result = {
+        "success": True,
+        "gpu": gpu,
+        "workload": workload,
+        "baseline_monthly_bill_usd": baseline_monthly_bill,
+        "optimized_monthly_bill_usd": optimized_monthly_bill,
+        "bill_savings_pct": bill_savings_pct,
+        "baseline_daily_kwh": baseline_daily_kwh,
+        "optimized_daily_kwh": optimized_daily_kwh,
+        "power_savings_pct": power_savings_pct,
+        "batching_throughput_mult": batching_throughput_mult,
+        "speculative_active": speculative_active,
+        "speculative_speedup": speculative_speedup,
+        "spot_discount_pct": spot_discount_pct,
+    }
+    db.record_audit_event(
+        "FLEET_OPTIMIZE",
+        f"gpu={gpu['id']} workload={workload['id']} bill_cut={bill_savings_pct}%",
+        {
+            "optimized_monthly_bill_usd": optimized_monthly_bill,
+            "bill_savings_pct": bill_savings_pct,
+            "power_savings_pct": power_savings_pct,
+        },
+    )
+    return result
+
+
+@app.get("/api/audit/history")
+def get_audit_history(limit: int = Query(25, ge=1, le=200)):
+    """Returns persisted SQLite audit trail events."""
+    return {"success": True, "events": db.list_audit_events(limit=limit)}
 
 @app.get("/api/engine/replacement-matrix")
 def get_replacement_matrix():
@@ -545,7 +718,7 @@ def get_replacement_matrix():
 @app.post("/api/engine/spatial-dispatch")
 def evaluate_spatial_dispatch(req: SpatialDispatchRequest):
     """Evaluates multi-region carbon dispatch factoring in physical network egress penalty and residency."""
-    return SpatialCarbonArbiter.evaluate_spatial_dispatch(
+    res = SpatialCarbonArbiter.evaluate_spatial_dispatch(
         workload_kwh=req.workload_kwh,
         payload_gb=req.payload_gb,
         source_region=req.source_region,
@@ -553,6 +726,16 @@ def evaluate_spatial_dispatch(req: SpatialDispatchRequest):
         is_flexible_batch=req.is_flexible_batch,
         compliance_boundary=req.compliance_boundary
     )
+    if res.get("success"):
+        db.record_audit_event(
+            "SPATIAL_DISPATCH",
+            f"{req.source_region}->{req.target_region} [{req.compliance_boundary}] = {res['dispatch_verdict']['decision']}",
+            {
+                "decision": res["dispatch_verdict"]["decision"],
+                "compliance_boundary": req.compliance_boundary,
+            },
+        )
+    return res
 
 @app.get("/api/trace/datasets")
 def get_authenticated_datasets():
