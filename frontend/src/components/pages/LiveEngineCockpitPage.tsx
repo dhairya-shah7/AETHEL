@@ -624,7 +624,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: '#bbf451', letterSpacing: 0.8 }}>
-                    #4 AUTO-SLEEP + BATCHING
+                    AUTO-SLEEP + BATCHING
                   </span>
                   <button
                     type="button"
@@ -640,7 +640,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                       color: enableAutoSleep ? '#051f20' : '#DAF1DE'
                     }}
                   >
-                    {enableAutoSleep ? 'ARMED' : 'OFF'}
+                    {enableAutoSleep ? 'ON' : 'OFF'}
                   </button>
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
@@ -674,7 +674,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', letterSpacing: 0.8 }}>
-                    #5 SPOT GPU ARBITRATION
+                    SPOT GPU ARBITRATION
                   </span>
                   <button
                     type="button"
@@ -690,7 +690,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                       color: enableSpotArb ? '#051f20' : '#DAF1DE'
                     }}
                   >
-                    {enableSpotArb ? 'ARMED' : 'OFF'}
+                    {enableSpotArb ? 'ON' : 'OFF'}
                   </button>
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
@@ -733,7 +733,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: '#4ade80', letterSpacing: 0.8 }}>
-                    #6 SPECULATIVE DECODING
+                    SPECULATIVE DECODING
                   </span>
                   <button
                     type="button"
@@ -749,7 +749,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                       color: enableSpeculative ? '#051f20' : '#DAF1DE'
                     }}
                   >
-                    {enableSpeculative ? (speculativeActive ? 'ACTIVE' : 'BYPASSED') : 'OFF'}
+                    {enableSpeculative ? (speculativeActive ? 'ON' : 'BYPASSED') : 'OFF'}
                   </button>
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
@@ -820,7 +820,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                   </span>
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--c-sage)', marginTop: 2 }}>
-                  0% accuracy drift — all guardrails armed
+                  0% accuracy drift — guardrails active
                 </div>
               </div>
             </div>
