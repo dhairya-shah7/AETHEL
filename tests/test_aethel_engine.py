@@ -20,24 +20,6 @@ def _make_client(tmp_path, monkeypatch, rate_limit: int = 120):
     return TestClient(server.app), db, db_file
 
 
-def test_spatial_dispatch_geofence_blocks_eu_violation(tmp_path, monkeypatch):
-    client, _, _ = _make_client(tmp_path, monkeypatch)
-    resp = client.post(
-        "/api/engine/spatial-dispatch",
-        json={
-            "workload_kwh": 120,
-            "payload_gb": 15,
-            "source_region": "ap-south-1",
-            "target_region": "us-west-2",
-            "is_flexible_batch": True,
-            "compliance_boundary": "EU_GDPR_ONLY",
-        },
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["dispatch_verdict"]["decision"] == "BLOCKED_BY_DATA_RESIDENCY_GEOFENCE"
-
-
 def test_fleet_optimize_guardrails_and_savings(tmp_path, monkeypatch):
     client, _, _ = _make_client(tmp_path, monkeypatch)
 

@@ -840,27 +840,6 @@ export interface ReplacementMatrixResult {
   };
 }
 
-export interface SpatialDispatchResult {
-  success: boolean;
-  source_region: { name: string; gco2e_kwh: number; pue: number; renewable_pct: number };
-  target_region: { name: string; gco2e_kwh: number; pue: number; renewable_pct: number };
-  workload_parameters: { workload_compute_kwh: number; payload_egress_gb: number; is_flexible_batch: boolean };
-  emissions_audit_grams: {
-    local_execution_gco2e: number;
-    remote_execution_gco2e: number;
-    network_egress_penalty_gco2e: number;
-    total_remote_footprint_gco2e: number;
-    net_carbon_saved_gco2e: number;
-    net_carbon_reduction_pct: number;
-  };
-  dispatch_verdict: {
-    decision: string;
-    autonomous_action: string;
-    greenwashing_guard_passed: boolean;
-  };
-  timestamp: number;
-}
-
 export async function fetchLiveNodeTelemetry(): Promise<LiveNodeTelemetry> {
   try {
     const res = await fetch(`${API_BASE}/api/telemetry/live-node`, { signal: AbortSignal.timeout(3500) });
@@ -1141,80 +1120,6 @@ export async function fetchReplacementMatrix(): Promise<ReplacementMatrixResult>
       annual_admin_devops_hours_saved: 480,
       average_enterprise_bill_cut_pct: 42.5
     }
-  };
-}
-
-export async function evaluateSpatialDispatch(params: {
-  workload_kwh: number;
-  payload_gb: number;
-  source_region: string;
-  target_region: string;
-  is_flexible_batch: boolean;
-  compliance_boundary?: string;
-}): Promise<SpatialDispatchResult & { compliance_boundary?: string }> {
-  try {
-    const res = await fetch(`${API_BASE}/api/engine/spatial-dispatch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-      signal: AbortSignal.timeout(5000)
-    });
-    if (res.ok) return await res.json();
-  } catch {}
-
-  const regions: Record<string, { name: string; gco2e_kwh: number; pue: number; renewable_pct: number; jurisdiction: string }> = {
-    'us-west-2': { name: 'AWS us-west-2 (Oregon)', gco2e_kwh: 180.0, pue: 1.12, renewable_pct: 88.0, jurisdiction: 'US' },
-    'eu-central-1': { name: 'AWS eu-central-1 (Frankfurt)', gco2e_kwh: 320.0, pue: 1.18, renewable_pct: 65.0, jurisdiction: 'EU' },
-    'us-east-1': { name: 'AWS us-east-1 (N. Virginia)', gco2e_kwh: 379.0, pue: 1.20, renewable_pct: 52.0, jurisdiction: 'US' },
-    'ap-south-1': { name: 'AWS ap-south-1 (Mumbai)', gco2e_kwh: 716.0, pue: 1.28, renewable_pct: 28.0, jurisdiction: 'IN' }
-  };
-  const src = regions[params.source_region] || regions['ap-south-1'];
-  const tgt = regions[params.target_region] || regions['us-west-2'];
-  const boundary = params.compliance_boundary || 'GLOBAL';
-  const sovViolation =
-    (boundary === 'EU_GDPR_ONLY' && tgt.jurisdiction !== 'EU') ||
-    (boundary === 'US_ONLY' && tgt.jurisdiction !== 'US') ||
-    (boundary === 'IN_LOCAL_ONLY' && tgt.jurisdiction !== 'IN');
-
-  const localEmissions = params.workload_kwh * src.pue * src.gco2e_kwh;
-  const remoteEmissions = params.workload_kwh * tgt.pue * tgt.gco2e_kwh;
-  const egressPenalty = params.payload_gb * 0.052 * 450.0;
-  const totalRemote = remoteEmissions + egressPenalty;
-  const saved = localEmissions - totalRemote;
-  const shouldDispatch = saved > 0 && params.is_flexible_batch && !sovViolation;
-
-  return {
-    success: true,
-    source_region: src,
-    target_region: tgt,
-    compliance_boundary: boundary,
-    workload_parameters: {
-      workload_compute_kwh: params.workload_kwh,
-      payload_egress_gb: params.payload_gb,
-      is_flexible_batch: params.is_flexible_batch
-    },
-    emissions_audit_grams: {
-      local_execution_gco2e: Math.round(localEmissions),
-      remote_execution_gco2e: Math.round(remoteEmissions),
-      network_egress_penalty_gco2e: Math.round(egressPenalty),
-      total_remote_footprint_gco2e: Math.round(totalRemote),
-      net_carbon_saved_gco2e: Math.round(saved),
-      net_carbon_reduction_pct: Math.round((saved / localEmissions) * 1000) / 10
-    },
-    dispatch_verdict: {
-      decision: sovViolation
-        ? 'BLOCKED_BY_DATA_RESIDENCY_GEOFENCE'
-        : shouldDispatch
-        ? 'DISPATCH_TO_CLEAN_REGION'
-        : 'EXECUTE_LOCALLY_PREVENT_EGRESS_WASTE',
-      autonomous_action: sovViolation
-        ? `Retained locally: ${tgt.name} violates ${boundary} compliance boundary.`
-        : shouldDispatch
-        ? `Route to ${tgt.name} (${Math.round((saved / localEmissions) * 1000) / 10}% net reduction)`
-        : 'Retain local execution: network egress penalty exceeds remote carbon savings.',
-      greenwashing_guard_passed: true
-    },
-    timestamp: Date.now() / 1000
   };
 }
 

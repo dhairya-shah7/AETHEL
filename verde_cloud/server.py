@@ -29,7 +29,6 @@ from verde_cloud.thermal.co_scheduler import CoScheduler
 from verde_cloud.engine.real_optimizer import RealHardwareOptimizer
 from verde_cloud.engine.trace_player import TracePlayer
 from verde_cloud.engine.workload_compiler import SemanticModelRouter, ToolReplacementArbiter, LiveInferenceGateway
-from verde_cloud.engine.carbon_arbiter import SpatialCarbonArbiter
 from verde_cloud.data.traces.dataset_registry import AUTHENTICATED_DATASETS
 from verde_cloud import db
 
@@ -255,14 +254,6 @@ def _resolve_tenant_context(request: Request) -> Dict[str, Any]:
         "zdr_enabled": zdr_default,
         "monthly_budget_usd": 5000.0,
     }
-
-class SpatialDispatchRequest(BaseModel):
-    workload_kwh: float = Field(default=120.0, ge=1.0)
-    payload_gb: float = Field(default=15.0, ge=0.1)
-    source_region: str = "ap-south-1"
-    target_region: str = "us-west-2"
-    is_flexible_batch: bool = True
-    compliance_boundary: str = "GLOBAL"
 
 # ----------------- Endpoints -----------------
 
@@ -956,28 +947,6 @@ def reconcile_gainshare(req: GainShareReconcileRequest, request: Request):
 def get_replacement_matrix():
     """Returns the head-to-head comparison proving why AETHEL replaces DCGM, CAST AI, Zeus, and vLLM."""
     return ToolReplacementArbiter.get_head_to_head_matrix()
-
-@app.post("/api/engine/spatial-dispatch")
-def evaluate_spatial_dispatch(req: SpatialDispatchRequest):
-    """Evaluates multi-region carbon dispatch factoring in physical network egress penalty and residency."""
-    res = SpatialCarbonArbiter.evaluate_spatial_dispatch(
-        workload_kwh=req.workload_kwh,
-        payload_gb=req.payload_gb,
-        source_region=req.source_region,
-        target_region=req.target_region,
-        is_flexible_batch=req.is_flexible_batch,
-        compliance_boundary=req.compliance_boundary
-    )
-    if res.get("success"):
-        db.record_audit_event(
-            "SPATIAL_DISPATCH",
-            f"{req.source_region}->{req.target_region} [{req.compliance_boundary}] = {res['dispatch_verdict']['decision']}",
-            {
-                "decision": res["dispatch_verdict"]["decision"],
-                "compliance_boundary": req.compliance_boundary,
-            },
-        )
-    return res
 
 @app.get("/api/trace/datasets")
 def get_authenticated_datasets():
