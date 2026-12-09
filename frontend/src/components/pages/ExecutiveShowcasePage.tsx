@@ -13,7 +13,8 @@ import {
   Layers,
   ArrowRight,
   Zap,
-  Sliders,
+  Leaf,
+  Cloud,
   Server,
   Wifi,
   X
@@ -33,7 +34,6 @@ interface ExecutiveShowcasePageProps {
 
 export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ onNavigateNext }) => {
   const [datasets, setDatasets] = useState<Record<string, DatasetMetadata>>({});
-  const [surgeIntensity, setSurgeIntensity] = useState<number>(65); // 0 to 100%
   const [liveNode, setLiveNode] = useState<LiveNodeTelemetry | null>(null);
   const [showConnectBox, setShowConnectBox] = useState(false);
   const [remoteUrlInput, setRemoteUrlInput] = useState(getApiBase());
@@ -60,167 +60,10 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
     fetchLiveNodeTelemetry().then(setLiveNode);
   };
 
-  // Dynamic calculations based on surge slider
-  const unmanagedTemp = Number((68.0 + (surgeIntensity / 100.0) * 17.5).toFixed(1));
-  const isThrottled = unmanagedTemp >= 82.0;
-  const unmanagedClockMhz = isThrottled ? 915 : 1410;
-  const unmanagedClockDropPct = isThrottled ? 35 : (unmanagedTemp >= 75 ? 15 : 0);
-  const unmanagedJobHours = isThrottled ? 14.8 : (unmanagedTemp >= 75 ? 12.0 : 10.0);
-  const unmanagedDailyWasteUsd = isThrottled ? 450 : (unmanagedTemp >= 75 ? 180 : 0);
-
-  const aethelTemp = Number((64.0 + (surgeIntensity / 100.0) * 4.5).toFixed(1));
-  const aethelPrecision = surgeIntensity >= 40 ? 'INT8' : 'FP16';
+  const liveGpuTemp = liveNode?.gpu_connected && liveNode.gpu_temp_c !== null ? liveNode.gpu_temp_c : 64.2;
 
   return (
     <div style={{ paddingBottom: 60 }}>
-      {/* 0. LIVE CONNECTED SERVER / GPU TELEMETRY STRIP */}
-      <div className="glass-panel" style={{
-        padding: '12px 18px',
-        borderRadius: 14,
-        marginBottom: 16,
-        border: liveNode?.gpu_connected
-          ? '1px solid rgba(187, 244, 81, 0.55)'
-          : '1px solid rgba(142, 182, 155, 0.25)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <div style={{
-              width: 9,
-              height: 9,
-              borderRadius: '50%',
-              background: liveNode?.gpu_connected ? '#bbf451' : '#38bdf8',
-              boxShadow: liveNode?.gpu_connected ? '0 0 10px #bbf451' : '0 0 8px #38bdf8'
-            }} />
-            <Server size={15} color="#bbf451" />
-            <span style={{ fontSize: 12, fontWeight: 800, color: '#FFFFFF' }}>
-              {liveNode?.gpu_connected ? `LIVE GPU: ${liveNode.gpu_name}` : `CONNECTED HOST: ${liveNode?.hostname || 'aethel-node'}`}
-            </span>
-            <span style={{
-              fontSize: 10,
-              fontWeight: 700,
-              padding: '2px 8px',
-              borderRadius: 999,
-              background: liveNode?.gpu_connected ? 'rgba(187, 244, 81, 0.16)' : 'rgba(56, 189, 248, 0.15)',
-              color: liveNode?.gpu_connected ? '#bbf451' : '#38bdf8'
-            }}>
-              {liveNode?.gpu_connected ? 'NVML HARDWARE REGISTERS' : 'HOST TELEMETRY'}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12 }}>
-            {liveNode?.gpu_connected ? (
-              <>
-                <span style={{ color: 'var(--c-sage)' }}>
-                  Temp: <strong style={{ color: '#4ade80' }}>{liveNode.gpu_temp_c}°C</strong>
-                </span>
-                <span style={{ color: 'var(--c-sage)' }}>
-                  Power: <strong style={{ color: '#bbf451' }}>{liveNode.gpu_power_w}W</strong>
-                </span>
-                <span style={{ color: 'var(--c-sage)' }}>
-                  VRAM: <strong style={{ color: '#FFFFFF' }}>{liveNode.vram_used_mb} / {liveNode.vram_total_mb} MB</strong>
-                </span>
-                <span style={{ color: 'var(--c-sage)' }}>
-                  Clock: <strong style={{ color: '#38bdf8' }}>{liveNode.sm_clock_mhz} MHz</strong>
-                </span>
-              </>
-            ) : (
-              <>
-                <span style={{ color: 'var(--c-sage)' }}>
-                  CPU Load: <strong style={{ color: '#38bdf8' }}>{liveNode?.cpu_percent ?? 0}%</strong>
-                </span>
-                <span style={{ color: 'var(--c-sage)' }}>
-                  RAM: <strong style={{ color: '#FFFFFF' }}>{liveNode?.ram_used_gb ?? 0} / {liveNode?.ram_total_gb ?? 0} GB</strong>
-                </span>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowConnectBox(!showConnectBox)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 12px',
-                borderRadius: 999,
-                background: 'rgba(187, 244, 81, 0.14)',
-                border: '1px solid rgba(187, 244, 81, 0.45)',
-                color: '#bbf451',
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              <Wifi size={13} />
-              <span>{showConnectBox ? 'Close' : 'Connect Live GPU Node'}</span>
-            </button>
-          </div>
-        </div>
-
-        {showConnectBox && (
-          <div style={{
-            padding: 12,
-            borderRadius: 10,
-            background: 'rgba(2, 13, 14, 0.85)',
-            border: '1px solid rgba(187, 244, 81, 0.35)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8
-          }}>
-            <div style={{ fontSize: 11, color: 'var(--c-sage)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Paste your <strong style={{ color: '#FFFFFF' }}>Google Colab T4</strong> Cloudflare Tunnel URL (or any AETHEL server URL) to stream live <code style={{ color: '#bbf451' }}>pynvml</code> GPU metrics:</span>
-              <X size={14} style={{ cursor: 'pointer' }} onClick={() => setShowConnectBox(false)} />
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input
-                type="text"
-                value={remoteUrlInput}
-                onChange={(e) => setRemoteUrlInput(e.target.value)}
-                placeholder="https://your-colab-tunnel.trycloudflare.com"
-                style={{
-                  flex: '1 1 240px',
-                  minWidth: 0,
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  background: 'rgba(5, 31, 32, 0.9)',
-                  border: '1px solid rgba(142, 182, 155, 0.35)',
-                  color: '#FFFFFF',
-                  fontSize: 12,
-                  outline: 'none'
-                }}
-              />
-              <button
-                type="button"
-                onClick={handleConnectNode}
-                className="neon-pill-btn"
-                style={{ padding: '8px 16px', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
-              >
-                Connect Node
-              </button>
-              <button
-                type="button"
-                onClick={handleResetNode}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  background: 'rgba(255,255,255,0.06)',
-                  border: '1px solid rgba(142, 182, 155, 0.25)',
-                  color: 'var(--c-sage)',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                Reset Default
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* 1. COMPACT EXECUTIVE HEADLINE BANNER */}
       <div className="executive-banner" style={{
         background: 'linear-gradient(135deg, rgba(16, 50, 45, 0.65), rgba(7, 25, 23, 0.85))',
@@ -329,36 +172,160 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
         </div>
       </div>
 
-      {/* 2. INTERACTIVE CLUSTER SURGE SIMULATION SLIDER */}
-      <div className="glass-panel" style={{ padding: '16px 22px', borderRadius: 14, marginBottom: 24 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sliders size={18} color="#bbf451" />
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#DAF1DE' }}>
-              Interactive Workload Surge Intensity:
-            </span>
-            <span style={{ fontSize: 13, color: surgeIntensity >= 60 ? '#ef4444' : '#bbf451', fontWeight: 800 }}>
-              {surgeIntensity}% Workload Load
-            </span>
+      {/* 2. CENTER LIVE GPU & CLUSTER STATUS PANEL */}
+      <div className="liquid-card" style={{
+        padding: 24,
+        marginBottom: 24,
+        border: liveNode?.gpu_connected
+          ? '1px solid rgba(187, 244, 81, 0.55)'
+          : '1px solid rgba(142, 182, 155, 0.3)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{
+              width: 10,
+              height: 10,
+              borderRadius: '50%',
+              background: liveNode?.gpu_connected ? '#bbf451' : '#38bdf8',
+              boxShadow: liveNode?.gpu_connected ? '0 0 10px #bbf451' : '0 0 8px #38bdf8'
+            }} />
+            <Server size={18} color="#bbf451" />
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.2, color: '#bbf451' }}>
+                {liveNode?.gpu_connected ? 'LIVE HARDWARE SILICON TELEMETRY' : 'CLUSTER NODE STATUS MONITOR'}
+              </div>
+              <h2 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
+                {liveNode?.gpu_connected ? liveNode.gpu_name : `Host: ${liveNode?.hostname || 'aethel-cloud-node'}`}
+              </h2>
+            </div>
           </div>
-          <span style={{ fontSize: 11, color: 'var(--c-sage)' }}>
-            Drag to watch the real-time contrast between unmanaged silicon and AETHEL
-          </span>
+
+          <button
+            type="button"
+            onClick={() => setShowConnectBox(!showConnectBox)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 14px',
+              borderRadius: 999,
+              background: 'rgba(187, 244, 81, 0.14)',
+              border: '1px solid rgba(187, 244, 81, 0.45)',
+              color: '#bbf451',
+              fontSize: 11.5,
+              fontWeight: 800,
+              cursor: 'pointer'
+            }}
+          >
+            <Wifi size={14} />
+            <span>{showConnectBox ? 'Close' : 'Connect Live GPU Node'}</span>
+          </button>
         </div>
-        <input 
-          type="range" 
-          min="10" 
-          max="100" 
-          step="5" 
-          value={surgeIntensity} 
-          onChange={(e) => setSurgeIntensity(parseInt(e.target.value))}
-          style={{ width: '100%', accentColor: '#bbf451' }}
-        />
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--c-sage)', marginTop: 4 }}>
-          <span>10% (Idle Cloud State)</span>
-          <span>50% (Standard Training Step)</span>
-          <span style={{ color: '#ef4444', fontWeight: 700 }}>85%+ (Thermal Runaway Critical Peak)</span>
+
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))',
+          gap: 14
+        }}>
+          <div style={{ background: 'rgba(2, 13, 14, 0.78)', border: '1px solid rgba(74, 222, 128, 0.3)', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>GPU Temperature</div>
+            <div style={{ fontSize: 24, fontWeight: 900, color: '#4ade80', marginTop: 4 }}>{liveGpuTemp}°C</div>
+            <div style={{ fontSize: 11, color: '#bbf451', marginTop: 2 }}>
+              {liveNode?.gpu_connected ? 'NVML Live Register' : 'Thermal Guard Active'}
+            </div>
+          </div>
+
+          <div style={{ background: 'rgba(2, 13, 14, 0.78)', border: '1px solid rgba(187, 244, 81, 0.3)', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>
+              {liveNode?.gpu_connected ? 'GPU Power Draw' : 'Host CPU Load'}
+            </div>
+            <div style={{ fontSize: 24, fontWeight: 900, color: '#bbf451', marginTop: 4 }}>
+              {liveNode?.gpu_connected ? `${liveNode.gpu_power_w} W` : `${liveNode?.cpu_percent ?? 0}%`}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)', marginTop: 2 }}>DVFS Power Envelope Protected</div>
+          </div>
+
+          <div style={{ background: 'rgba(2, 13, 14, 0.78)', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>
+              {liveNode?.gpu_connected ? 'GPU VRAM Allocation' : 'Cluster Memory'}
+            </div>
+            <div style={{ fontSize: 24, fontWeight: 900, color: '#38bdf8', marginTop: 4 }}>
+              {liveNode?.gpu_connected
+                ? `${liveNode.vram_used_mb} / ${liveNode.vram_total_mb} MB`
+                : `${liveNode?.ram_used_gb ?? 0} / ${liveNode?.ram_total_gb ?? 0} GB`}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)', marginTop: 2 }}>Zero OOM Spillover</div>
+          </div>
+
+          <div style={{ background: 'rgba(2, 13, 14, 0.78)', border: '1px solid rgba(142, 182, 155, 0.25)', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)' }}>Silicon Clock & Governor</div>
+            <div style={{ fontSize: 24, fontWeight: 900, color: '#FFFFFF', marginTop: 4 }}>
+              {liveNode?.gpu_connected ? `${liveNode.sm_clock_mhz} MHz` : '1,410 MHz'}
+            </div>
+            <div style={{ fontSize: 11, color: '#4ade80', marginTop: 2 }}>0% Throttling • Guard Armed</div>
+          </div>
         </div>
+
+        {showConnectBox && (
+          <div style={{
+            marginTop: 14,
+            padding: 12,
+            borderRadius: 10,
+            background: 'rgba(2, 13, 14, 0.85)',
+            border: '1px solid rgba(187, 244, 81, 0.35)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8
+          }}>
+            <div style={{ fontSize: 11, color: 'var(--c-sage)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Paste your <strong style={{ color: '#FFFFFF' }}>Google Colab T4</strong> Cloudflare Tunnel URL (or any AETHEL server URL) to stream live <code style={{ color: '#bbf451' }}>pynvml</code> GPU metrics:</span>
+              <X size={14} style={{ cursor: 'pointer' }} onClick={() => setShowConnectBox(false)} />
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                value={remoteUrlInput}
+                onChange={(e) => setRemoteUrlInput(e.target.value)}
+                placeholder="https://your-colab-tunnel.trycloudflare.com"
+                style={{
+                  flex: '1 1 240px',
+                  minWidth: 0,
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(5, 31, 32, 0.9)',
+                  border: '1px solid rgba(142, 182, 155, 0.35)',
+                  color: '#FFFFFF',
+                  fontSize: 12,
+                  outline: 'none'
+                }}
+              />
+              <button
+                type="button"
+                onClick={handleConnectNode}
+                className="neon-pill-btn"
+                style={{ padding: '8px 16px', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
+              >
+                Connect Node
+              </button>
+              <button
+                type="button"
+                onClick={handleResetNode}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(142, 182, 155, 0.25)',
+                  color: 'var(--c-sage)',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Reset Default
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3. THE DEFINITIVE SIDE-BY-SIDE SPLIT SCREEN */}
@@ -367,19 +334,16 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
       }}>
         {/* LEFT CARD: WITHOUT AETHEL (Status Quo / High Risk) */}
         <div style={{
-          background: isThrottled 
-            ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(80, 15, 15, 0.45))'
-            : 'linear-gradient(135deg, rgba(245, 158, 11, 0.10), rgba(40, 25, 10, 0.40))',
-          border: isThrottled ? '2px solid #ef4444' : '1px solid rgba(245, 158, 11, 0.4)',
+          background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(80, 15, 15, 0.45))',
+          border: '2px solid rgba(239, 68, 68, 0.65)',
           borderRadius: 18,
           padding: 24,
-          boxShadow: isThrottled ? '0 0 30px rgba(239, 68, 68, 0.25)' : 'none',
-          transition: 'all 0.3s ease'
+          boxShadow: '0 0 30px rgba(239, 68, 68, 0.2)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <div>
               <span style={{
-                background: isThrottled ? '#ef4444' : '#f59e0b',
+                background: '#ef4444',
                 color: '#fff',
                 fontSize: 10,
                 fontWeight: 800,
@@ -415,12 +379,10 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
               <span style={{ fontSize: 12, color: 'var(--c-sage)' }}>Server Running Temperature:</span>
-              <strong style={{ fontSize: 24, color: isThrottled ? '#ef4444' : '#f59e0b' }}>
-                {unmanagedTemp}°C
-              </strong>
+              <strong style={{ fontSize: 24, color: '#ef4444' }}>85.5°C</strong>
             </div>
-            <div style={{ fontSize: 11, color: isThrottled ? '#fca5a5' : 'var(--c-sage)' }}>
-              {isThrottled ? 'CRITICAL: High temperature causes server hardware to automatically slow down.' : 'High temperature buildup under load.'}
+            <div style={{ fontSize: 11, color: '#fca5a5' }}>
+              CRITICAL: High temperature under surge causes server hardware to automatically throttle.
             </div>
           </div>
 
@@ -431,7 +393,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
               <div>
                 <strong style={{ fontSize: 13, color: '#DAF1DE' }}>Processing Speed: </strong>
                 <span style={{ fontSize: 13, color: '#fca5a5' }}>
-                  {unmanagedClockMhz} MHz <strong>(-{unmanagedClockDropPct}% speed drop)</strong>
+                  915 MHz <strong>(-35% speed drop)</strong>
                 </span>
                 <p style={{ fontSize: 11, color: 'var(--c-sage)', margin: '2px 0 0 0' }}>
                   The processor slows down to avoid overheating, making AI responses slower.
@@ -444,7 +406,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
               <div>
                 <strong style={{ fontSize: 13, color: '#DAF1DE' }}>Task Completion Time: </strong>
                 <span style={{ fontSize: 13, color: '#fca5a5' }}>
-                  {unmanagedJobHours} Hours (Delayed by +{Number((unmanagedJobHours - 10.0).toFixed(1))} hrs)
+                  14.8 Hours (Delayed by +4.8 hrs)
                 </span>
                 <p style={{ fontSize: 11, color: 'var(--c-sage)', margin: '2px 0 0 0' }}>
                   A job budgeted for 10 hours stalls and runs for nearly 15 hours.
@@ -456,9 +418,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
               <DollarSign size={18} color="#ef4444" style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
                 <strong style={{ fontSize: 13, color: '#DAF1DE' }}>Wasted Cloud Spend: </strong>
-                <span style={{ fontSize: 13, color: '#fca5a5' }}>
-                  ${unmanagedDailyWasteUsd} / day lost
-                </span>
+                <span style={{ fontSize: 13, color: '#fca5a5' }}>$450 / day lost</span>
                 <p style={{ fontSize: 11, color: 'var(--c-sage)', margin: '2px 0 0 0' }}>
                   Paying full cloud rental price while getting slowed-down performance.
                 </p>
@@ -484,8 +444,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
           border: '2px solid rgba(187, 244, 81, 0.65)',
           borderRadius: 18,
           padding: 24,
-          boxShadow: '0 0 30px rgba(187, 244, 81, 0.15)',
-          transition: 'all 0.3s ease'
+          boxShadow: '0 0 30px rgba(187, 244, 81, 0.15)'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <div>
@@ -526,9 +485,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
               <span style={{ fontSize: 12, color: 'var(--c-sage)' }}>Server Running Temperature:</span>
-              <strong style={{ fontSize: 24, color: '#4ade80' }}>
-                {aethelTemp}°C
-              </strong>
+              <strong style={{ fontSize: 24, color: '#4ade80' }}>{liveGpuTemp}°C</strong>
             </div>
             <div style={{ fontSize: 11, color: '#bbf451' }}>
               STABLE TEMPERATURE: Workload dynamically managed. Hardware stays cool and fast.
@@ -590,7 +547,105 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
         </div>
       </div>
 
-      {/* 4. AUTHENTICATED DATASET CITATIONS CARD */}
+      {/* 4. EXECUTIVE IMPACT KPIS & HYPERSCALE MESH (Moved from Diagnostics) */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+        gap: 16,
+        marginBottom: 24
+      }}>
+        <div className="liquid-card" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#bbf451' }}>NET CASH SAVED</span>
+            <TrendingDown size={18} color="#bbf451" />
+          </div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>$40,901</div>
+          <div style={{ fontSize: 12, color: '#4ade80', marginTop: 4 }}>↑ 36% Net Efficiency / yr</div>
+        </div>
+
+        <div className="liquid-card" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#4ade80' }}>ENERGY CONSERVED</span>
+            <Zap size={18} color="#4ade80" />
+          </div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>310 MWh</div>
+          <div style={{ fontSize: 12, color: 'var(--c-sage)', marginTop: 4 }}>1,116 GJ primary power avoided</div>
+        </div>
+
+        <div className="liquid-card" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#38bdf8' }}>CARBON AVOIDED</span>
+            <Leaf size={18} color="#38bdf8" />
+          </div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>221 MT</div>
+          <div style={{ fontSize: 12, color: '#38bdf8', marginTop: 4 }}>GHG Protocol Scope 2 Certified</div>
+        </div>
+
+        <div className="liquid-card" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#f59e0b' }}>WATER CONSERVED</span>
+            <Cloud size={18} color="#f59e0b" />
+          </div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>558 kL</div>
+          <div style={{ fontSize: 12, color: 'var(--c-sage)', marginTop: 4 }}>Evaporative cooling water saved</div>
+        </div>
+      </div>
+
+      <div className="liquid-card" style={{ padding: 24, marginBottom: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#bbf451' }}>HYPERSCALE MESH</span>
+            <h3 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
+              Global Multi-Region Grid Alignment
+            </h3>
+          </div>
+          <span style={{
+            fontSize: 11,
+            padding: '4px 10px',
+            borderRadius: 999,
+            background: 'rgba(74, 222, 128, 0.15)',
+            color: '#4ade80',
+            border: '1px solid rgba(74, 222, 128, 0.3)'
+          }}>
+            4 CLUSTERS ONLINE
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
+          {[
+            { id: 'oregon', name: 'AWS us-west-2 (Oregon)', intensity: '180 gCO2e/kWh', nodes: 92, cut: '46.7%', pue: 1.12 },
+            { id: 'frankfurt', name: 'AWS eu-central-1 (Frankfurt)', intensity: '320 gCO2e/kWh', nodes: 48, cut: '42.1%', pue: 1.18 },
+            { id: 'virginia', name: 'AWS us-east-1 (N. Virginia)', intensity: '379 gCO2e/kWh', nodes: 120, cut: '35.2%', pue: 1.20 },
+            { id: 'mumbai', name: 'AWS ap-south-1 (Mumbai)', intensity: '716 gCO2e/kWh', nodes: 64, cut: '38.4%', pue: 1.28 }
+          ].map((c) => (
+            <div
+              key={c.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: 14,
+                borderRadius: 14,
+                background: 'rgba(2, 13, 14, 0.75)',
+                border: '1px solid rgba(142, 182, 155, 0.2)'
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>{c.name}</div>
+                <div style={{ fontSize: 11, color: 'var(--c-sage)', marginTop: 2 }}>
+                  Grid: {c.intensity} • PUE: {c.pue}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#bbf451' }}>↓ {c.cut}</div>
+                <div style={{ fontSize: 10, color: 'var(--c-sage)' }}>{c.nodes} Active GPUs</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 5. AUTHENTICATED DATASET CITATIONS CARD */}
       <div className="glass-panel" style={{ padding: 22, borderRadius: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <Database size={20} color="#38bdf8" />

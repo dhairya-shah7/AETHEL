@@ -1294,3 +1294,25 @@ export async function fetchFleetOptimization(params: {
   }
   return evaluateFleetOptimization(params);
 }
+
+export interface AuditHistoryEvent {
+  id: number;
+  tenant_id: string;
+  event_type: string;
+  summary: string;
+  payload: Record<string, any>;
+  created_at: number;
+}
+
+export async function fetchAuditHistory(limit: number = 15): Promise<AuditHistoryEvent[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/audit/history?limit=${limit}`, {
+      signal: AbortSignal.timeout(3000)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.events || [];
+    }
+  } catch {}
+  return [];
+}
