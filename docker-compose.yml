@@ -1,0 +1,41 @@
+services:
+  aethel-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - AETHEL_DB_PATH=/data/aethel_ledger.db
+      - AETHEL_RATE_LIMIT_PER_MIN=120
+      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_URL=postgresql://aethel:aethel@postgres:5432/aethel
+    volumes:
+      - aethel_data:/data
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=aethel
+      - POSTGRES_PASSWORD=aethel
+      - POSTGRES_DB=aethel
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+volumes:
+  aethel_data:
+  pg_data:

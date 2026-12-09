@@ -19,6 +19,11 @@ if parent_dir not in sys.path:
 from verde_cloud.action.profiler import VerdeTelemetryProfiler, INSTANCE_POWER_PROFILES, GRID_EMISSION_FACTORS
 from verde_cloud.action.pr_commenter import generate_markdown_badge
 from verde_cloud.gainshare.cost_engine import VerdeGainShareEngine, CLOUD_PRICING_CATALOG
+from verde_cloud.gainshare.aws_billing import (
+    fetch_aws_cost_explorer_spend,
+    reconcile_gainshare_statement,
+    validate_iam_role_arn,
+)
 from verde_cloud.compliance.brsr_reporter import SebiBrsrAuditReporter
 from verde_cloud.thermal.co_scheduler import CoScheduler
 from verde_cloud.engine.real_optimizer import RealHardwareOptimizer
@@ -190,6 +195,66 @@ class FleetOptimizeRequest(BaseModel):
     enable_spot_arb: bool = True
     enable_speculative: bool = True
     spec_acceptance_rate: int = Field(default=76, ge=30, le=95)
+
+
+class OrgCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    zdr_enabled: bool = True
+    monthly_budget_usd: float = Field(default=1000.0, ge=10.0)
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ChatCompletionRequest(BaseModel):
+    model: str = "aethel-auto"
+    messages: List[ChatMessage]
+    temperature: Optional[float] = 0.3
+    max_tokens: Optional[int] = 256
+    upstream_api_key: Optional[str] = None
+
+
+class GainShareReconcileRequest(BaseModel):
+    actual_bill_usd: float = Field(default=0.0, ge=0.0)
+    iam_role_arn: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    external_id: Optional[str] = None
+    use_live_aws: bool = False
+    commission_rate: float = Field(default=0.20, ge=0.05, le=0.40)
+    estimated_reduction_pct: float = Field(default=35.0, ge=5.0, le=85.0)
+
+
+def _resolve_tenant_context(request: Request) -> Dict[str, Any]:
+    """Resolve org context from Bearer ak_live_... or X-Aethel-Key; default workspace when omitted."""
+    auth_header = (request.headers.get("authorization") or "").strip()
+    explicit_key = (request.headers.get("x-aethel-key") or "").strip()
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        candidate = auth_header[7:].strip()
+        if candidate.startswith("ak_live_"):
+            token = candidate
+    if not token and explicit_key:
+        token = explicit_key
+
+    zdr_override = request.headers.get("x-aethel-zdr")
+    if token:
+        org = db.resolve_api_key(token)
+        if not org:
+            raise HTTPException(status_code=401, detail="Invalid or revoked AETHEL API key.")
+        if zdr_override is not None:
+            org["zdr_enabled"] = zdr_override.strip().lower() in ("1", "true", "yes")
+        return org
+
+    zdr_default = True if zdr_override is None else (zdr_override.strip().lower() in ("1", "true", "yes"))
+    return {
+        "tenant_id": "default",
+        "name": "Default Workspace",
+        "zdr_enabled": zdr_default,
+        "monthly_budget_usd": 5000.0,
+    }
 
 class SpatialDispatchRequest(BaseModel):
     workload_kwh: float = Field(default=120.0, ge=1.0)
@@ -706,9 +771,186 @@ def optimize_fleet(req: FleetOptimizeRequest):
 
 
 @app.get("/api/audit/history")
-def get_audit_history(limit: int = Query(25, ge=1, le=200)):
-    """Returns persisted SQLite audit trail events."""
-    return {"success": True, "events": db.list_audit_events(limit=limit)}
+def get_audit_history(request: Request, limit: int = Query(25, ge=1, le=200)):
+    """Returns persisted SQLite audit trail events scoped to the caller's tenant."""
+    ctx = _resolve_tenant_context(request)
+    tenant_filter = ctx["tenant_id"] if ctx["tenant_id"] != "default" else None
+    return {"success": True, "tenant_id": ctx["tenant_id"], "events": db.list_audit_events(limit=limit, tenant_id=tenant_filter)}
+
+
+@app.post("/api/orgs")
+def create_organization(req: OrgCreateRequest):
+    """Creates a multi-tenant organization and issues an ak_live_ API key."""
+    return {"success": True, **db.create_org(req.name, zdr_enabled=req.zdr_enabled, monthly_budget_usd=req.monthly_budget_usd)}
+
+
+@app.get("/api/orgs/me")
+def get_current_organization(request: Request):
+    """Returns authenticated org profile and its isolated A/B ledger."""
+    ctx = _resolve_tenant_context(request)
+    ledger = db.load_ab_ledger(tenant_id=ctx["tenant_id"])
+    return {"success": True, "organization": ctx, "ab_ledger": ledger}
+
+
+@app.post("/v1/chat/completions")
+def openai_compatible_gateway(req: ChatCompletionRequest, request: Request):
+    """
+    OpenAI-compatible drop-in gateway with Semantic Routing, ZDR-safe caching,
+    multi-tenant ledger accounting, and automatic Fail-Open safety.
+    """
+    ctx = _resolve_tenant_context(request)
+    tenant_id = ctx["tenant_id"]
+    zdr = bool(ctx["zdr_enabled"])
+
+    user_messages = [m.content for m in req.messages if m.role == "user" and m.content.strip()]
+    prompt = user_messages[-1] if user_messages else (req.messages[-1].content if req.messages else "")
+    if not prompt.strip():
+        raise HTTPException(status_code=400, detail="messages must contain non-empty content")
+
+    # Upstream LLM key: body -> header ->Bearer (if not ak_live_) -> server env
+    upstream_key = (req.upstream_api_key or request.headers.get("x-upstream-api-key") or "").strip() or None
+    if not upstream_key:
+        auth_header = (request.headers.get("authorization") or "").strip()
+        if auth_header.lower().startswith("bearer "):
+            bearer_val = auth_header[7:].strip()
+            if not bearer_val.startswith("ak_live_"):
+                upstream_key = bearer_val
+
+    fail_open_triggered = False
+    cache_hit = False
+    routed_tier = "large_70b"
+    power_saved_watts = 0.0
+
+    try:
+        cache_allowed = db.is_prompt_cacheable(prompt) and not upstream_key
+        cache_key = db.make_cache_key(prompt, None, True, tenant_id=tenant_id, zdr=zdr)
+        if cache_allowed:
+            cached = db.get_cached_prompt_response(cache_key)
+            if cached is not None:
+                cached["aethel_meta"]["cache_hit"] = True
+                cached["aethel_meta"]["zdr_enabled"] = zdr
+                return cached
+
+        route_res = SemanticModelRouter.analyze_prompt_complexity(prompt)
+        routed_tier = route_res["routing_decision"]["selected_tier"]
+        power_saved_watts = float(route_res["autonomous_savings_vs_unmanaged_70b"]["power_saved_watts"])
+
+        tenant_ledger = db.load_ab_ledger(tenant_id=tenant_id)
+        tenant_ledger["total_requests"] += 1
+        if tenant_ledger["total_requests"] % 20 == 0:
+            tenant_ledger["control_group_5pct"] += 1
+            tenant_ledger["last_cohort"] = "CONTROL_5PCT_BASELINE"
+        else:
+            tenant_ledger["aethel_optimized_95pct"] += 1
+            tenant_ledger["last_cohort"] = "AETHEL_95PCT_OPTIMIZED"
+            tenant_ledger["cumulative_watts_saved"] = round(
+                tenant_ledger["cumulative_watts_saved"] + power_saved_watts, 1
+            )
+            cost_saved = max(0.0, 1.80 - route_res["routing_decision"]["cost_per_m_tokens_usd"])
+            tenant_ledger["cumulative_cost_saved_per_1m_usd"] = round(
+                tenant_ledger["cumulative_cost_saved_per_1m_usd"] + cost_saved, 2
+            )
+        db.save_ab_ledger(tenant_ledger, tenant_id=tenant_id)
+
+        summary_msg = f"v1_gateway tier={routed_tier} zdr={zdr}"
+        db.record_audit_event(
+            "V1_CHAT_COMPLETION",
+            summary_msg,
+            {"tier": routed_tier, "zdr_enabled": zdr, "power_saved_watts": power_saved_watts},
+            tenant_id=tenant_id,
+        )
+    except Exception:
+        # Fail-Open guarantee: if AETHEL routing/DB fails, still serve the client's LLM request
+        fail_open_triggered = True
+        routed_tier = "large_70b"
+
+    live = LiveInferenceGateway.execute(prompt, routed_tier, api_key=upstream_key)
+    content_text = (
+        live.get("response_text")
+        if live.get("executed")
+        else f"[AETHEL Dry-Run | tier={routed_tier}] {live.get('note') or live.get('error') or 'Routed successfully.'}"
+    )
+    total_tokens = int(live.get("total_tokens") or max(1, len(prompt.split()) + len(content_text.split())))
+    model_used = live.get("model_used") or f"aethel-{routed_tier}"
+
+    response_obj = {
+        "id": f"chatcmpl-aethel-{int(time.time() * 1000)}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model_used,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": content_text},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": max(1, len(prompt.split())),
+            "completion_tokens": max(1, len(content_text.split())),
+            "total_tokens": total_tokens,
+        },
+        "aethel_meta": {
+            "tenant_id": tenant_id,
+            "routed_tier": routed_tier,
+            "provider": live.get("provider", "ROUTING_TELEMETRY_ONLY"),
+            "executed_live": bool(live.get("executed")),
+            "zdr_enabled": zdr,
+            "cache_hit": cache_hit,
+            "fail_open_triggered": fail_open_triggered,
+            "power_saved_watts": power_saved_watts,
+        },
+    }
+
+    if not fail_open_triggered and live.get("executed") and db.is_prompt_cacheable(prompt) and not upstream_key:
+        cache_key = db.make_cache_key(prompt, None, True, tenant_id=tenant_id, zdr=zdr)
+        db.set_cached_prompt_response(cache_key, response_obj)
+
+    return response_obj
+
+
+@app.post("/api/gainshare/reconcile")
+def reconcile_gainshare(req: GainShareReconcileRequest, request: Request):
+    """Reconciles actual monthly cloud/AWS Cost Explorer bill against the tenant's A/B ledger."""
+    ctx = _resolve_tenant_context(request)
+    tenant_id = ctx["tenant_id"]
+
+    if req.iam_role_arn and not validate_iam_role_arn(req.iam_role_arn):
+        raise HTTPException(status_code=400, detail="Invalid AWS IAM Role ARN format.")
+
+    actual_bill = req.actual_bill_usd
+    billing_source = "CLIENT_BILL_INPUT"
+
+    if req.use_live_aws:
+        if not req.iam_role_arn or not req.start_date or not req.end_date:
+            raise HTTPException(
+                status_code=400,
+                detail="iam_role_arn, start_date, and end_date are required when use_live_aws=True.",
+            )
+        try:
+            actual_bill = fetch_aws_cost_explorer_spend(
+                req.iam_role_arn, req.start_date, req.end_date, external_id=req.external_id
+            )
+            billing_source = "AWS_COST_EXPLORER_CUR"
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"AWS Cost Explorer query failed: {exc}")
+
+    ledger = db.load_ab_ledger(tenant_id=tenant_id)
+    statement = reconcile_gainshare_statement(
+        tenant_id=tenant_id,
+        actual_bill_usd=actual_bill,
+        ab_ledger=ledger,
+        commission_rate=req.commission_rate,
+        estimated_reduction_pct=req.estimated_reduction_pct,
+        billing_source=billing_source,
+    )
+    db.record_audit_event(
+        "GAINSHARE_RECONCILE",
+        f"source={billing_source} fee=${statement['aethel_gainshare_fee_usd']}",
+        statement,
+        tenant_id=tenant_id,
+    )
+    return statement
 
 @app.get("/api/engine/replacement-matrix")
 def get_replacement_matrix():
