@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from typing import Optional, Dict, Any, List
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 # Ensure local verde_cloud package can be imported
@@ -212,6 +212,7 @@ class ChatCompletionRequest(BaseModel):
     messages: List[ChatMessage]
     temperature: Optional[float] = 0.3
     max_tokens: Optional[int] = 256
+    stream: bool = False
     upstream_api_key: Optional[str] = None
 
 
@@ -896,6 +897,34 @@ def openai_compatible_gateway(req: ChatCompletionRequest, request: Request):
     if not fail_open_triggered and live.get("executed") and db.is_prompt_cacheable(prompt) and not upstream_key:
         cache_key = db.make_cache_key(prompt, None, True, tenant_id=tenant_id, zdr=zdr)
         db.set_cached_prompt_response(cache_key, response_obj)
+
+    if req.stream:
+        import json as _json
+
+        def _sse_generator():
+            words = content_text.split(" ")
+            for i, word in enumerate(words):
+                token = word if i == len(words) - 1 else word + " "
+                chunk = {
+                    "id": response_obj["id"],
+                    "object": "chat.completion.chunk",
+                    "created": response_obj["created"],
+                    "model": model_used,
+                    "choices": [{"index": 0, "delta": {"content": token}, "finish_reason": None}],
+                }
+                yield f"data: {_json.dumps(chunk)}\n\n"
+            final_chunk = {
+                "id": response_obj["id"],
+                "object": "chat.completion.chunk",
+                "created": response_obj["created"],
+                "model": model_used,
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "aethel_meta": response_obj["aethel_meta"],
+            }
+            yield f"data: {_json.dumps(final_chunk)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(_sse_generator(), media_type="text/event-stream")
 
     return response_obj
 

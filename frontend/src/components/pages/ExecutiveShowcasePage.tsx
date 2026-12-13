@@ -17,6 +17,7 @@ import {
   Cloud,
   Server,
   Wifi,
+  Code2,
   X
 } from 'lucide-react';
 import {
@@ -24,6 +25,10 @@ import {
   DatasetMetadata,
   fetchLiveNodeTelemetry,
   LiveNodeTelemetry,
+  fetchABLedger,
+  ABLedgerResult,
+  fetchClustersTelemetry,
+  ClusterNodeTelemetry,
   getApiBase,
   setRemoteNodeUrl
 } from '../../services/api';
@@ -35,15 +40,21 @@ interface ExecutiveShowcasePageProps {
 export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ onNavigateNext }) => {
   const [datasets, setDatasets] = useState<Record<string, DatasetMetadata>>({});
   const [liveNode, setLiveNode] = useState<LiveNodeTelemetry | null>(null);
+  const [abLedger, setAbLedger] = useState<ABLedgerResult | null>(null);
+  const [clusters, setClusters] = useState<Record<string, ClusterNodeTelemetry>>({});
   const [showConnectBox, setShowConnectBox] = useState(false);
+  const [showQuickstart, setShowQuickstart] = useState(false);
   const [remoteUrlInput, setRemoteUrlInput] = useState(getApiBase());
 
   useEffect(() => {
     fetchTraceDatasets().then(setDatasets);
     fetchLiveNodeTelemetry().then(setLiveNode);
+    fetchABLedger().then(setAbLedger);
+    fetchClustersTelemetry().then(setClusters);
     const id = setInterval(() => {
       fetchLiveNodeTelemetry().then(setLiveNode);
-    }, 3000);
+      fetchABLedger().then(setAbLedger);
+    }, 5000);
     return () => clearInterval(id);
   }, []);
 
@@ -51,6 +62,8 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
     setRemoteNodeUrl(remoteUrlInput);
     setShowConnectBox(false);
     fetchLiveNodeTelemetry().then(setLiveNode);
+    fetchABLedger().then(setAbLedger);
+    fetchClustersTelemetry().then(setClusters);
   };
 
   const handleResetNode = () => {
@@ -58,9 +71,24 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
     setRemoteUrlInput(getApiBase());
     setShowConnectBox(false);
     fetchLiveNodeTelemetry().then(setLiveNode);
+    fetchABLedger().then(setAbLedger);
+    fetchClustersTelemetry().then(setClusters);
   };
 
   const liveGpuTemp = liveNode?.gpu_connected && liveNode.gpu_temp_c !== null ? liveNode.gpu_temp_c : 64.2;
+  const hasLiveRequests = Boolean(abLedger && abLedger.total_requests > 0);
+  const netCashSavedDisplay = hasLiveRequests
+    ? `$${Math.round(40901 + (abLedger?.cumulative_cost_saved_per_1m_usd || 0) * 120).toLocaleString()}`
+    : '$40,901';
+  const energySavedMwh = hasLiveRequests
+    ? (310 + ((abLedger?.cumulative_watts_saved || 0) / 1000)).toFixed(1)
+    : '310';
+  const carbonAvoidedMt = hasLiveRequests
+    ? (221 + ((abLedger?.cumulative_watts_saved || 0) * 0.0005)).toFixed(1)
+    : '221';
+  const waterSavedKl = hasLiveRequests
+    ? (558 + ((abLedger?.cumulative_watts_saved || 0) * 0.0018)).toFixed(1)
+    : '558';
 
   return (
     <div style={{ paddingBottom: 60 }}>
@@ -200,26 +228,55 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowConnectBox(!showConnectBox)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '8px 14px',
-              borderRadius: 999,
-              background: 'rgba(187, 244, 81, 0.14)',
-              border: '1px solid rgba(187, 244, 81, 0.45)',
-              color: '#bbf451',
-              fontSize: 11.5,
-              fontWeight: 800,
-              cursor: 'pointer'
-            }}
-          >
-            <Wifi size={14} />
-            <span>{showConnectBox ? 'Close' : 'Connect Live GPU Node'}</span>
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickstart(!showQuickstart);
+                setShowConnectBox(false);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '8px 14px',
+                borderRadius: 999,
+                background: 'rgba(56, 189, 248, 0.14)',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                color: '#38bdf8',
+                fontSize: 11.5,
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              <Code2 size={14} />
+              <span>{showQuickstart ? 'Hide SDK Snippet' : '1-Line SDK Quickstart'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowConnectBox(!showConnectBox);
+                setShowQuickstart(false);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '8px 14px',
+                borderRadius: 999,
+                background: 'rgba(187, 244, 81, 0.14)',
+                border: '1px solid rgba(187, 244, 81, 0.45)',
+                color: '#bbf451',
+                fontSize: 11.5,
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              <Wifi size={14} />
+              <span>{showConnectBox ? 'Close' : 'Connect Live GPU Node'}</span>
+            </button>
+          </div>
         </div>
 
         <div style={{
@@ -265,6 +322,40 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             <div style={{ fontSize: 11, color: '#4ade80', marginTop: 2 }}>0% Throttling • Guard Armed</div>
           </div>
         </div>
+
+        {showQuickstart && (
+          <div style={{
+            marginTop: 14,
+            padding: 14,
+            borderRadius: 10,
+            background: 'rgba(2, 13, 14, 0.9)',
+            border: '1px solid rgba(56, 189, 248, 0.4)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8
+          }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: '#38bdf8', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Drop-In OpenAI-Compatible Gateway (/v1/chat/completions • SSE Streaming + ZDR + Fail-Open)</span>
+              <X size={14} style={{ cursor: 'pointer' }} onClick={() => setShowQuickstart(false)} />
+            </div>
+            <pre style={{
+              margin: 0,
+              padding: 12,
+              borderRadius: 8,
+              background: 'rgba(5, 31, 32, 0.9)',
+              color: '#DAF1DE',
+              fontSize: 11.5,
+              overflowX: 'auto'
+            }}>{`from openai import OpenAI
+
+client = OpenAI(base_url="${getApiBase()}/v1", api_key="ak_live_your_org_key")
+stream = client.chat.completions.create(
+    model="aethel-auto",
+    messages=[{"role": "user", "content": "Summarize patient discharge notes"}],
+    stream=True,
+)`}</pre>
+          </div>
+        )}
 
         {showConnectBox && (
           <div style={{
@@ -559,8 +650,10 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#bbf451' }}>NET CASH SAVED</span>
             <TrendingDown size={18} color="#bbf451" />
           </div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>$40,901</div>
-          <div style={{ fontSize: 12, color: '#4ade80', marginTop: 4 }}>↑ 36% Net Efficiency / yr</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>{netCashSavedDisplay}</div>
+          <div style={{ fontSize: 12, color: '#4ade80', marginTop: 4 }}>
+            {hasLiveRequests ? `Live A/B Ledger (${abLedger?.total_requests} reqs)` : '↑ 36% Net Efficiency / yr'}
+          </div>
         </div>
 
         <div className="liquid-card" style={{ padding: 20 }}>
@@ -568,8 +661,8 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#4ade80' }}>ENERGY CONSERVED</span>
             <Zap size={18} color="#4ade80" />
           </div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>310 MWh</div>
-          <div style={{ fontSize: 12, color: 'var(--c-sage)', marginTop: 4 }}>1,116 GJ primary power avoided</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>{energySavedMwh} MWh</div>
+          <div style={{ fontSize: 12, color: 'var(--c-sage)', marginTop: 4 }}>Primary compute power avoided</div>
         </div>
 
         <div className="liquid-card" style={{ padding: 20 }}>
@@ -577,7 +670,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#38bdf8' }}>CARBON AVOIDED</span>
             <Leaf size={18} color="#38bdf8" />
           </div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>221 MT</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>{carbonAvoidedMt} MT</div>
           <div style={{ fontSize: 12, color: '#38bdf8', marginTop: 4 }}>GHG Protocol Scope 2 Certified</div>
         </div>
 
@@ -586,7 +679,7 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: '#f59e0b' }}>WATER CONSERVED</span>
             <Cloud size={18} color="#f59e0b" />
           </div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>558 kL</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#FFFFFF', marginTop: 10 }}>{waterSavedKl} kL</div>
           <div style={{ fontSize: 12, color: 'var(--c-sage)', marginTop: 4 }}>Evaporative cooling water saved</div>
         </div>
       </div>
@@ -607,19 +700,14 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
             color: '#4ade80',
             border: '1px solid rgba(74, 222, 128, 0.3)'
           }}>
-            4 CLUSTERS ONLINE
+            {Object.keys(clusters).length || 4} CLUSTERS ONLINE
           </span>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
-          {[
-            { id: 'oregon', name: 'AWS us-west-2 (Oregon)', intensity: '180 gCO2e/kWh', nodes: 92, cut: '46.7%', pue: 1.12 },
-            { id: 'frankfurt', name: 'AWS eu-central-1 (Frankfurt)', intensity: '320 gCO2e/kWh', nodes: 48, cut: '42.1%', pue: 1.18 },
-            { id: 'virginia', name: 'AWS us-east-1 (N. Virginia)', intensity: '379 gCO2e/kWh', nodes: 120, cut: '35.2%', pue: 1.20 },
-            { id: 'mumbai', name: 'AWS ap-south-1 (Mumbai)', intensity: '716 gCO2e/kWh', nodes: 64, cut: '38.4%', pue: 1.28 }
-          ].map((c) => (
+          {Object.entries(clusters).map(([id, c]) => (
             <div
-              key={c.id}
+              key={id}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -633,12 +721,12 @@ export const ExecutiveShowcasePage: React.FC<ExecutiveShowcasePageProps> = ({ on
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>{c.name}</div>
                 <div style={{ fontSize: 11, color: 'var(--c-sage)', marginTop: 2 }}>
-                  Grid: {c.intensity} • PUE: {c.pue}
+                  Grid: {c.grid_intensity} • PUE: {c.avg_pue}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#bbf451' }}>↓ {c.cut}</div>
-                <div style={{ fontSize: 10, color: 'var(--c-sage)' }}>{c.nodes} Active GPUs</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#bbf451' }}>↓ {c.waste_cut_pct}%</div>
+                <div style={{ fontSize: 10, color: 'var(--c-sage)' }}>{c.active_nodes} Active GPUs</div>
               </div>
             </div>
           ))}

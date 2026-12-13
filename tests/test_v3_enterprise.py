@@ -86,6 +86,23 @@ def test_v1_gateway_openai_schema_zdr_and_fail_open(tmp_path, monkeypatch):
     assert fail_open.json()["aethel_meta"]["routed_tier"] == "large_70b"
 
 
+def test_v1_gateway_sse_streaming(tmp_path, monkeypatch):
+    client, _, _ = _setup_test_client(tmp_path, monkeypatch)
+    stream_resp = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "aethel-auto",
+            "stream": True,
+            "messages": [{"role": "user", "content": "Classify billing"}],
+        },
+    )
+    assert stream_resp.status_code == 200
+    assert "text/event-stream" in stream_resp.headers.get("content-type", "")
+    body = stream_resp.text
+    assert "chat.completion.chunk" in body
+    assert "data: [DONE]" in body
+
+
 def test_gainshare_aws_reconcile_and_validation(tmp_path, monkeypatch):
     client, _, _ = _setup_test_client(tmp_path, monkeypatch)
     org = client.post("/api/orgs", json={"name": "Gamma AI"}).json()
