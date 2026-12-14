@@ -166,22 +166,16 @@ FLEET_WORKLOAD_PROFILES: Dict[str, Dict[str, Any]] = {
         "id": "live_chat",
         "label": "Live Healthcare Chat (SLA Strict)",
         "default_acceptance_rate": 76,
-        "spot_discount_factor": 0.65,
-        "spot_guardrail_note": "Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.",
     },
     "batch_rag": {
         "id": "batch_rag",
         "label": "Nightly RAG & Fine-Tuning (Async)",
         "default_acceptance_rate": 72,
-        "spot_discount_factor": 0.30,
-        "spot_guardrail_note": "2-min metadata eviction listener flushes S3 checkpoints with zero lost progress.",
     },
     "code_sql": {
         "id": "code_sql",
         "label": "Structured Code / SQL Generation",
         "default_acceptance_rate": 84,
-        "spot_discount_factor": 0.65,
-        "spot_guardrail_note": "Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.",
     },
 }
 
@@ -191,7 +185,6 @@ class FleetOptimizeRequest(BaseModel):
     workload_id: str = "live_chat"
     idle_hours_per_day: int = Field(default=10, ge=0, le=18)
     enable_auto_sleep: bool = True
-    enable_spot_arb: bool = True
     enable_speculative: bool = True
     spec_acceptance_rate: int = Field(default=76, ge=30, le=95)
 
@@ -692,7 +685,7 @@ def route_workload(req: PromptRouteRequest):
 
 @app.post("/api/engine/fleet-optimize")
 def optimize_fleet(req: FleetOptimizeRequest):
-    """Evaluates Auto-Sleep, Continuous Batching, Spot Arbitration, and Speculative Decoding savings."""
+    """Evaluates Auto-Sleep, Continuous Batching, and Speculative Decoding savings."""
     gpu = FLEET_GPU_CATALOG.get(req.gpu_id)
     workload = FLEET_WORKLOAD_PROFILES.get(req.workload_id)
     if not gpu or not workload:
@@ -710,9 +703,6 @@ def optimize_fleet(req: FleetOptimizeRequest):
     )
     batching_throughput_mult = 5.2 if req.enable_auto_sleep else 1.0
 
-    spot_discount_factor = workload["spot_discount_factor"] if req.enable_spot_arb else 1.0
-    spot_discount_pct = round((1.0 - spot_discount_factor) * 100)
-
     speculative_active = req.enable_speculative and req.spec_acceptance_rate >= 50
     speculative_compute_factor = (
         max(0.55, 1.0 - (req.spec_acceptance_rate / 100.0) * 0.48) if speculative_active else 1.0
@@ -720,7 +710,7 @@ def optimize_fleet(req: FleetOptimizeRequest):
     speculative_speedup = round(1.0 / speculative_compute_factor, 1) if speculative_active else 1.0
 
     optimized_monthly_bill = round(
-        gpu["hourly_usd"] * effective_hours * 30 * spot_discount_factor * speculative_compute_factor
+        gpu["hourly_usd"] * effective_hours * 30 * speculative_compute_factor
     )
     bill_savings_pct = round(
         ((baseline_monthly_bill - optimized_monthly_bill) / baseline_monthly_bill) * 100, 1
@@ -748,7 +738,6 @@ def optimize_fleet(req: FleetOptimizeRequest):
         "batching_throughput_mult": batching_throughput_mult,
         "speculative_active": speculative_active,
         "speculative_speedup": speculative_speedup,
-        "spot_discount_pct": spot_discount_pct,
     }
     db.record_audit_event(
         "FLEET_OPTIMIZE",

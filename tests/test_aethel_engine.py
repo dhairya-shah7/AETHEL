@@ -23,7 +23,7 @@ def _make_client(tmp_path, monkeypatch, rate_limit: int = 120):
 def test_fleet_optimize_guardrails_and_savings(tmp_path, monkeypatch):
     client, _, _ = _make_client(tmp_path, monkeypatch)
 
-    # Live chat enforces hybrid Spot (-35%) and active speculative decoding when alpha >= 50
+    # Live chat with active speculative decoding when alpha >= 50
     live_resp = client.post(
         "/api/engine/fleet-optimize",
         json={
@@ -31,19 +31,17 @@ def test_fleet_optimize_guardrails_and_savings(tmp_path, monkeypatch):
             "workload_id": "live_chat",
             "idle_hours_per_day": 10,
             "enable_auto_sleep": True,
-            "enable_spot_arb": True,
             "enable_speculative": True,
             "spec_acceptance_rate": 76,
         },
     )
     assert live_resp.status_code == 200
     live = live_resp.json()
-    assert live["spot_discount_pct"] == 35
     assert live["speculative_active"] is True
     assert live["optimized_monthly_bill_usd"] < live["baseline_monthly_bill_usd"]
     assert live["optimized_daily_kwh"] < live["baseline_daily_kwh"]
 
-    # Batch RAG unlocks full Spot (-70%), and alpha < 50 auto-bypasses speculative decoding
+    # Alpha < 50 auto-bypasses speculative decoding
     batch_resp = client.post(
         "/api/engine/fleet-optimize",
         json={
@@ -51,14 +49,12 @@ def test_fleet_optimize_guardrails_and_savings(tmp_path, monkeypatch):
             "workload_id": "batch_rag",
             "idle_hours_per_day": 10,
             "enable_auto_sleep": True,
-            "enable_spot_arb": True,
             "enable_speculative": True,
             "spec_acceptance_rate": 42,
         },
     )
     assert batch_resp.status_code == 200
     batch = batch_resp.json()
-    assert batch["spot_discount_pct"] == 70
     assert batch["speculative_active"] is False
     assert batch["speculative_speedup"] == 1.0
 

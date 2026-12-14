@@ -1135,8 +1135,6 @@ export interface FleetWorkloadProfile {
   id: 'live_chat' | 'batch_rag' | 'code_sql';
   label: string;
   default_acceptance_rate: number;
-  spot_discount_factor: number;
-  spot_guardrail_note: string;
 }
 
 export const FLEET_GPU_CATALOG: Record<FleetGpuProfile['id'], FleetGpuProfile> = {
@@ -1160,26 +1158,17 @@ export const FLEET_WORKLOAD_PROFILES: Record<FleetWorkloadProfile['id'], FleetWo
   live_chat: {
     id: 'live_chat',
     label: 'Live Healthcare Chat (SLA Strict)',
-    default_acceptance_rate: 76,
-    spot_discount_factor: 0.65,
-    spot_guardrail_note:
-      'Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.'
+    default_acceptance_rate: 76
   },
   batch_rag: {
     id: 'batch_rag',
     label: 'Nightly RAG & Fine-Tuning (Async)',
-    default_acceptance_rate: 72,
-    spot_discount_factor: 0.30,
-    spot_guardrail_note:
-      '2-min metadata eviction listener flushes S3 checkpoints with zero lost progress.'
+    default_acceptance_rate: 72
   },
   code_sql: {
     id: 'code_sql',
     label: 'Structured Code / SQL Generation',
-    default_acceptance_rate: 84,
-    spot_discount_factor: 0.65,
-    spot_guardrail_note:
-      'Live SLA active: On-Demand failover pool kept warm so 2-min Spot evictions never drop live requests.'
+    default_acceptance_rate: 84
   }
 };
 
@@ -1195,7 +1184,6 @@ export interface FleetOptimizationResult {
   batching_throughput_mult: number;
   speculative_active: boolean;
   speculative_speedup: number;
-  spot_discount_pct: number;
 }
 
 export function evaluateFleetOptimization(params: {
@@ -1203,7 +1191,6 @@ export function evaluateFleetOptimization(params: {
   workloadId: FleetWorkloadProfile['id'];
   idleHoursPerDay: number;
   enableAutoSleep: boolean;
-  enableSpotArb: boolean;
   enableSpeculative: boolean;
   specAcceptanceRate: number;
 }): FleetOptimizationResult {
@@ -1221,9 +1208,6 @@ export function evaluateFleetOptimization(params: {
     : 24;
   const batchingThroughputMult = params.enableAutoSleep ? 5.2 : 1.0;
 
-  const spotDiscountFactor = params.enableSpotArb ? workload.spot_discount_factor : 1.0;
-  const spotDiscountPct = Math.round((1 - spotDiscountFactor) * 100);
-
   const speculativeActive = params.enableSpeculative && params.specAcceptanceRate >= 50;
   const speculativeComputeFactor = speculativeActive
     ? Math.max(0.55, 1 - (params.specAcceptanceRate / 100) * 0.48)
@@ -1233,7 +1217,7 @@ export function evaluateFleetOptimization(params: {
     : 1.0;
 
   const optimizedMonthlyBill = Math.round(
-    gpu.hourly_usd * effectiveHoursPerDay * 30 * spotDiscountFactor * speculativeComputeFactor
+    gpu.hourly_usd * effectiveHoursPerDay * 30 * speculativeComputeFactor
   );
   const billSavingsPct =
     Math.round(((baselineMonthlyBill - optimizedMonthlyBill) / baselineMonthlyBill) * 1000) / 10;
@@ -1257,8 +1241,7 @@ export function evaluateFleetOptimization(params: {
     power_savings_pct: powerSavingsPct,
     batching_throughput_mult: batchingThroughputMult,
     speculative_active: speculativeActive,
-    speculative_speedup: speculativeSpeedup,
-    spot_discount_pct: spotDiscountPct
+    speculative_speedup: speculativeSpeedup
   };
 }
 
@@ -1267,7 +1250,6 @@ export async function fetchFleetOptimization(params: {
   workloadId: FleetWorkloadProfile['id'];
   idleHoursPerDay: number;
   enableAutoSleep: boolean;
-  enableSpotArb: boolean;
   enableSpeculative: boolean;
   specAcceptanceRate: number;
 }): Promise<FleetOptimizationResult> {
@@ -1280,7 +1262,6 @@ export async function fetchFleetOptimization(params: {
         workload_id: params.workloadId,
         idle_hours_per_day: params.idleHoursPerDay,
         enable_auto_sleep: params.enableAutoSleep,
-        enable_spot_arb: params.enableSpotArb,
         enable_speculative: params.enableSpeculative,
         spec_acceptance_rate: params.specAcceptanceRate
       }),

@@ -57,7 +57,6 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
   const [idleHoursPerDay, setIdleHoursPerDay] = useState<number>(10);
   const [gpuProfile, setGpuProfile] = useState<FleetGpuProfile['id']>('g5.12xlarge');
   const [enableAutoSleep, setEnableAutoSleep] = useState<boolean>(true);
-  const [enableSpotArb, setEnableSpotArb] = useState<boolean>(true);
   const [enableSpeculative, setEnableSpeculative] = useState<boolean>(true);
   const [specAcceptanceRate, setSpecAcceptanceRate] = useState<number>(
     FLEET_WORKLOAD_PROFILES.live_chat.default_acceptance_rate
@@ -131,7 +130,6 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
       workloadId: fleetWorkload,
       idleHoursPerDay,
       enableAutoSleep,
-      enableSpotArb,
       enableSpeculative,
       specAcceptanceRate
     })
@@ -143,7 +141,6 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
       workloadId: fleetWorkload,
       idleHoursPerDay,
       enableAutoSleep,
-      enableSpotArb,
       enableSpeculative,
       specAcceptanceRate
     };
@@ -157,7 +154,6 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
     fleetWorkload,
     idleHoursPerDay,
     enableAutoSleep,
-    enableSpotArb,
     enableSpeculative,
     specAcceptanceRate
   ]);
@@ -205,7 +201,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               Live Silicon & Compute Intelligence
             </h1>
             <p style={{ fontSize: 13, margin: '2px 0 0 0', color: 'var(--c-sage)' }}>
-              Real PyTorch quantization, fleet auto-sleep, spot arbitration, speculative decoding, and cluster trace replay.
+              Real PyTorch quantization, fleet auto-sleep, speculative decoding, and cluster trace replay.
             </p>
           </div>
         </div>
@@ -283,7 +279,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
           }}
         >
           <Moon size={16} />
-          <span>2. Auto-Sleep, Spot & Speculative</span>
+          <span>2. Auto-Sleep & Speculative</span>
         </button>
 
         <button
@@ -517,10 +513,10 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                   FLEET & DECODING OPTIMIZER • ZERO-DRIFT GUARDRAILS
                 </span>
                 <h3 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
-                  Idle GPU Auto-Sleep, Spot Arbitration & Speculative Decoding
+                  Idle GPU Auto-Sleep, Batching & Speculative Decoding
                 </h3>
                 <p style={{ fontSize: 13, color: 'var(--c-sage)', marginTop: 4 }}>
-                  Eliminate 24/7 idle GPU spend, dispatch async workloads to Spot silicon with 2-min eviction checkpointing, and accelerate 70B generation with draft-model verification.
+                  Eliminate 24/7 idle GPU spend with off-peak auto-sleep and continuous batching, and accelerate 70B generation with draft-model verification.
                 </p>
               </div>
               <a
@@ -659,61 +655,6 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                   color: '#DAF1DE'
                 }}>
                   <strong style={{ color: '#bbf451' }}>Guardrail:</strong> Predictive Pre-Warming + Hot 8B Fallback prevents 30s cold starts; p95 SLA caps batch wait.
-                </div>
-              </div>
-
-              {/* Card #5: Spot / Preemptible Arbitration */}
-              <div style={{
-                background: 'rgba(2, 13, 14, 0.78)',
-                border: enableSpotArb ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid rgba(142, 182, 155, 0.25)',
-                borderRadius: 14,
-                padding: 16,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', letterSpacing: 0.8 }}>
-                    SPOT GPU ARBITRATION
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setEnableSpotArb((v) => !v)}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 999,
-                      border: 'none',
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      background: enableSpotArb ? '#38bdf8' : 'rgba(142, 182, 155, 0.2)',
-                      color: enableSpotArb ? '#051f20' : '#DAF1DE'
-                    }}
-                  >
-                    {enableSpotArb ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFFFFF' }}>
-                  {!enableSpotArb
-                    ? '100% On-Demand Pricing'
-                    : fleetWorkload === 'batch_rag'
-                    ? `-${fleetResult.spot_discount_pct}% Spot Rate (Full Async Spot)`
-                    : `-${fleetResult.spot_discount_pct}% Hybrid Pool (On-Demand + Spot)`}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--c-sage)', lineHeight: 1.45 }}>
-                  Polls multi-AZ Spot prices and dispatches fault-tolerant compute to preemptible GPUs with S3 checkpointing.
-                </div>
-                <div style={{
-                  marginTop: 'auto',
-                  padding: '6px 8px',
-                  borderRadius: 8,
-                  background: fleetWorkload === 'batch_rag' ? 'rgba(56, 189, 248, 0.08)' : 'rgba(251, 191, 36, 0.08)',
-                  border: fleetWorkload === 'batch_rag' ? '1px solid rgba(56, 189, 248, 0.25)' : '1px solid rgba(251, 191, 36, 0.3)',
-                  fontSize: 10.5,
-                  color: '#DAF1DE'
-                }}>
-                  <strong style={{ color: fleetWorkload === 'batch_rag' ? '#38bdf8' : '#fbbf24' }}>Guardrail:</strong>{' '}
-                  {fleetResult.workload.spot_guardrail_note}
                 </div>
               </div>
 
