@@ -82,6 +82,62 @@ class IdleSleepManager:
                 return env
         return None
 
+    def register_environment(
+        self,
+        env_id: str,
+        cloud: str = "aws",
+        instance_type: str = "c5.xlarge",
+        instances_count: int = 2,
+        idle_timeout_min: int = 45,
+    ) -> Dict[str, Any]:
+        """Registers or updates a company's dev/staging environment using live catalog pricing."""
+        catalog = CLOUD_PRICING_CATALOG.get(cloud.lower(), {})
+        unit_rate = catalog.get(instance_type, 0.17)
+        hourly_cost = round(instances_count * unit_rate, 4)
+        existing = self._find_env(env_id)
+        if existing:
+            existing.update({
+                "cloud": cloud.upper(),
+                "instance_type": instance_type,
+                "instances_count": instances_count,
+                "hourly_cost_usd": hourly_cost,
+                "idle_timeout_min": idle_timeout_min,
+            })
+            return {"success": True, "updated": True, "environment": existing}
+
+        env = {
+            "env_id": env_id,
+            "cloud": cloud.upper(),
+            "instance_type": instance_type,
+            "instances_count": instances_count,
+            "hourly_cost_usd": hourly_cost,
+            "status": "AWAKE",
+            "active_users": [],
+            "idle_minutes": 0,
+            "idle_timeout_min": idle_timeout_min,
+            "keep_awake_until": 0.0,
+            "last_activity_ts": time.time(),
+            "hours_slept_month": 0.0,
+            "monthly_saved_usd": 0.0,
+        }
+        self.environments.append(env)
+        return {"success": True, "created": True, "environment": env}
+
+    def release_activity(self, env_id: str, user_id: str) -> Dict[str, Any]:
+        """Removes a user's session lease; starts idle countdown when active_users hits 0."""
+        env = self._find_env(env_id)
+        if not env:
+            return {"success": False, "error": f"Environment {env_id} not found."}
+        if user_id in env["active_users"]:
+            env["active_users"].remove(user_id)
+        if not env["active_users"]:
+            env["status"] = "IDLE_COUNTDOWN"
+        return {
+            "success": True,
+            "environment": env,
+            "message": f"Released {user_id} from {env_id}. Active users remaining: {len(env['active_users'])}.",
+        }
+
     def record_activity(self, env_id: str, user_id: str = "engineer@acme.io") -> Dict[str, Any]:
         """Wakes an environment on first request or refreshes an active user's session lease."""
         env = self._find_env(env_id)
@@ -139,6 +195,9 @@ class IdleSleepManager:
                 if env["status"] != "SLEEPING":
                     env["status"] = "SLEEPING"
                     slept.append(env["env_id"])
+                added_hours = round(max(1, advance_minutes) / 60.0, 2)
+                env["hours_slept_month"] = round(env["hours_slept_month"] + added_hours, 2)
+                env["monthly_saved_usd"] = round(env["hours_slept_month"] * env["hourly_cost_usd"], 2)
             else:
                 env["status"] = "IDLE_COUNTDOWN"
 
@@ -183,6 +242,33 @@ class RightSizingEngine:
                 db_conn_pct=15.0,
             ),
         ]
+
+    def analyze_and_upsert(
+        self,
+        service_name: str,
+        cloud_provider: str,
+        instance_type: str,
+        node_count: int = 1,
+        cpu_p95_pct: float = 15.0,
+        ram_p95_pct: float = 20.0,
+        db_conn_pct: float = 20.0,
+    ) -> Dict[str, Any]:
+        """Analyzes a live service and upserts the recommendation into the active list."""
+        rec = self.analyze_workload(
+            service_name=service_name,
+            cloud_provider=cloud_provider,
+            instance_type=instance_type,
+            node_count=node_count,
+            cpu_p95_pct=cpu_p95_pct,
+            ram_p95_pct=ram_p95_pct,
+            db_conn_pct=db_conn_pct,
+        )
+        for idx, existing in enumerate(self.recommendations):
+            if existing["service_name"] == service_name:
+                self.recommendations[idx] = rec
+                return rec
+        self.recommendations.insert(0, rec)
+        return rec
 
     @staticmethod
     def analyze_workload(

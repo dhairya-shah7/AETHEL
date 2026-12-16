@@ -6,6 +6,10 @@ import {
   wakeEnterpriseEnv,
   keepEnterpriseEnvAwake,
   archiveEnterpriseVolume,
+  registerEnterpriseEnv,
+  tickEnterpriseIdle,
+  analyzeEnterpriseRightSize,
+  runEnterprisePrAudit,
 } from '../services/api';
 
 interface EnterpriseFinOpsPanelProps {
@@ -15,6 +19,14 @@ interface EnterpriseFinOpsPanelProps {
 export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ onNavigateNext }) => {
   const [data, setData] = useState<EnterpriseOverview | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [newEnvId, setNewEnvId] = useState('qa-sandbox-api');
+  const [newEnvInstance, setNewEnvInstance] = useState('c5.xlarge');
+  const [svcName, setSvcName] = useState('inventory-sync-api');
+  const [svcInstance, setSvcInstance] = useState('c5.4xlarge');
+  const [svcCpu, setSvcCpu] = useState(14);
+  const [svcRam, setSvcRam] = useState(18);
+  const [prInput, setPrInput] = useState('resource "aws_instance" "api" {\n  instance_type = "c5.4xlarge"\n}');
+  const [prOutput, setPrOutput] = useState<string | null>(null);
 
   const load = async () => {
     const res = await fetchEnterpriseOverview();
@@ -46,6 +58,51 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
     const res = await archiveEnterpriseVolume(volumeId);
     showToast(res.message || `Safety snapshot created before archiving ${volumeId}.`);
     await load();
+  };
+
+  const handleRegisterEnv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEnvId.trim()) return;
+    await registerEnterpriseEnv({
+      env_id: newEnvId.trim(),
+      cloud: 'aws',
+      instance_type: newEnvInstance,
+      instances_count: 2,
+      idle_timeout_min: 30,
+    });
+    showToast(`Registered ${newEnvId.trim()} (${newEnvInstance}) for Auto-Sleep monitoring.`);
+    await load();
+  };
+
+  const handleTickIdle = async () => {
+    const res = await tickEnterpriseIdle(15);
+    showToast(
+      res.newly_slept?.length
+        ? `Slept idle environments: ${res.newly_slept.join(', ')}`
+        : 'Advanced idle timers by +15m.'
+    );
+    await load();
+  };
+
+  const handleAnalyzeRightSize = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await analyzeEnterpriseRightSize({
+      service_name: svcName,
+      cloud_provider: 'aws',
+      instance_type: svcInstance,
+      node_count: 4,
+      cpu_p95_pct: svcCpu,
+      ram_p95_pct: svcRam,
+      db_conn_pct: 20,
+    });
+    showToast(`${res.service_name}: ${res.current_instance} → ${res.recommended_instance} ($${res.monthly_savings_usd}/mo saved)`);
+    await load();
+  };
+
+  const handlePrAudit = async () => {
+    const baseline = 'resource "aws_instance" "api" {\n  instance_type = "c5.xlarge"\n}';
+    const res = await runEnterprisePrAudit(baseline, prInput);
+    setPrOutput(res.markdown || 'PR Audit complete.');
   };
 
   if (!data) {
@@ -95,10 +152,47 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
             <Moon size={18} color="#bbf451" />
             <h3 style={{ fontSize: 16, fontWeight: 800, color: '#FFFFFF' }}>1. Smart Auto-Sleep (Dev &amp; Staging)</h3>
           </div>
-          <span style={{ fontSize: 12, fontWeight: 700, color: '#bbf451' }}>
-            Saved: ${data.auto_sleep.total_monthly_saved_usd.toFixed(2)}/mo
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              onClick={handleTickIdle}
+              style={{
+                padding: '5px 10px',
+                borderRadius: 8,
+                border: '1px solid rgba(142, 182, 155, 0.35)',
+                background: 'rgba(2, 13, 14, 0.65)',
+                color: '#DAF1DE',
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Simulate +15m Idle
+            </button>
+            <span style={{ fontSize: 12, fontWeight: 700, color: '#bbf451' }}>
+              Saved: ${data.auto_sleep.total_monthly_saved_usd.toFixed(2)}/mo
+            </span>
+          </div>
         </div>
+        <form onSubmit={handleRegisterEnv} style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+          <input
+            value={newEnvId}
+            onChange={(e) => setNewEnvId(e.target.value)}
+            placeholder="env-id (e.g. qa-sandbox-api)"
+            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }}
+          />
+          <select
+            value={newEnvInstance}
+            onChange={(e) => setNewEnvInstance(e.target.value)}
+            style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: '#051f20', color: '#fff', fontSize: 12 }}
+          >
+            <option value="c5.xlarge">c5.xlarge</option>
+            <option value="m5.xlarge">m5.xlarge</option>
+            <option value="m5.large">m5.large</option>
+          </select>
+          <button type="submit" style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#bbf451', color: '#051f20', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>
+            + Register Environment
+          </button>
+        </form>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
           {data.auto_sleep.environments.map((env) => (
             <div key={env.env_id} style={{
@@ -182,6 +276,23 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
             Target Savings: ${data.rightsizing.total_monthly_savings_usd.toFixed(2)}/mo
           </span>
         </div>
+        <form onSubmit={handleAnalyzeRightSize} style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input value={svcName} onChange={(e) => setSvcName(e.target.value)} placeholder="Service name" style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
+          <select value={svcInstance} onChange={(e) => setSvcInstance(e.target.value)} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: '#051f20', color: '#fff', fontSize: 12 }}>
+            <option value="c5.4xlarge">c5.4xlarge</option>
+            <option value="m5.xlarge">m5.xlarge</option>
+            <option value="db.m6i.xlarge">db.m6i.xlarge</option>
+          </select>
+          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>CPU P95%
+            <input type="number" min={1} max={100} value={svcCpu} onChange={(e) => setSvcCpu(Number(e.target.value))} style={{ width: 52, marginLeft: 6, padding: '4px 6px', borderRadius: 6, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
+          </label>
+          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>RAM P95%
+            <input type="number" min={1} max={100} value={svcRam} onChange={(e) => setSvcRam(Number(e.target.value))} style={{ width: 52, marginLeft: 6, padding: '4px 6px', borderRadius: 6, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
+          </label>
+          <button type="submit" style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#bbf451', color: '#051f20', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>
+            Analyze Service
+          </button>
+        </form>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
           {data.rightsizing.recommendations.map((rec) => (
             <div key={rec.service_name} style={{
@@ -274,36 +385,57 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
         </div>
       </div>
 
-      {/* 4. GitHub PR Cost Guardrail Preview */}
-      <div className="liquid-card" style={{ padding: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <GitPullRequest size={20} color="#bbf451" />
-          <div>
-            <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: 14 }}>4. Shift-Left GitHub PR Cost Guardrail Active</div>
-            <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-              Workflow <code>.github/workflows/aethel-finops.yml</code> audits Terraform &amp; Kubernetes PRs before merge.
+      {/* 4. GitHub PR Cost Guardrail Live Tester */}
+      <div className="liquid-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <GitPullRequest size={20} color="#bbf451" />
+            <div>
+              <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: 14 }}>4. Shift-Left GitHub PR Cost Guardrail</div>
+              <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
+                Test any Terraform/YAML PR snippet live (also runs via <code>.github/workflows/aethel-finops.yml</code>).
+              </div>
             </div>
           </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={handlePrAudit}
+              style={{ padding: '8px 14px', borderRadius: 999, border: '1px solid rgba(187, 244, 81, 0.45)', background: 'rgba(187, 244, 81, 0.14)', color: '#bbf451', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+            >
+              Run PR Cost Audit
+            </button>
+            {onNavigateNext && (
+              <button
+                onClick={onNavigateNext}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: 999,
+                  border: 'none',
+                  background: '#bbf451',
+                  color: '#051f20',
+                  fontWeight: 800,
+                  fontSize: 12,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                Open Savings Calculator <ArrowRight size={14} />
+              </button>
+            )}
+          </div>
         </div>
-        {onNavigateNext && (
-          <button
-            onClick={onNavigateNext}
-            style={{
-              padding: '10px 18px',
-              borderRadius: 999,
-              border: 'none',
-              background: '#bbf451',
-              color: '#051f20',
-              fontWeight: 800,
-              fontSize: 12,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            Open Savings Calculator <ArrowRight size={14} />
-          </button>
+        <textarea
+          value={prInput}
+          onChange={(e) => setPrInput(e.target.value)}
+          rows={3}
+          style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid rgba(142,182,155,0.25)', background: 'rgba(2,13,14,0.75)', color: '#DAF1DE', fontFamily: 'monospace', fontSize: 12 }}
+        />
+        {prOutput && (
+          <pre style={{ margin: 0, padding: 12, borderRadius: 8, background: 'rgba(2,13,14,0.9)', color: '#bbf451', fontSize: 11, overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
+            {prOutput}
+          </pre>
         )}
       </div>
     </div>

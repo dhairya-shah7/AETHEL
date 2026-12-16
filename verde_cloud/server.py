@@ -17,8 +17,16 @@ if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
 from verde_cloud.action.profiler import VerdeTelemetryProfiler, INSTANCE_POWER_PROFILES, GRID_EMISSION_FACTORS
-from verde_cloud.action.pr_commenter import generate_markdown_badge
-from verde_cloud.gainshare.cost_engine import VerdeGainShareEngine, CLOUD_PRICING_CATALOG
+from verde_cloud.action.pr_commenter import (
+    generate_markdown_badge,
+    analyze_iac_cost_diff,
+    generate_finops_pr_comment,
+)
+from verde_cloud.gainshare.cost_engine import (
+    VerdeGainShareEngine,
+    CLOUD_PRICING_CATALOG,
+    STORAGE_AND_EGRESS_PRICING,
+)
 from verde_cloud.gainshare.storage_auditor import StorageAuditor
 from verde_cloud.gainshare.aws_billing import (
     fetch_aws_cost_explorer_spend,
@@ -1052,6 +1060,40 @@ def get_enterprise_overview():
     }
 
 
+class IdleRegisterRequest(BaseModel):
+    env_id: str
+    cloud: str = "aws"
+    instance_type: str = "c5.xlarge"
+    instances_count: int = Field(default=2, ge=1, le=500)
+    idle_timeout_min: int = Field(default=45, ge=5, le=720)
+
+
+class StorageScanRequest(BaseModel):
+    volumes: List[Dict[str, Any]]
+
+
+class PrFinOpsAuditRequest(BaseModel):
+    baseline_text: str
+    pr_text: str
+    pr_number: Optional[int] = None
+
+
+@app.post("/api/enterprise/idle/register")
+def register_enterprise_idle_env(req: IdleRegisterRequest):
+    return idle_sleep_manager.register_environment(
+        env_id=req.env_id,
+        cloud=req.cloud,
+        instance_type=req.instance_type,
+        instances_count=req.instances_count,
+        idle_timeout_min=req.idle_timeout_min,
+    )
+
+
+@app.post("/api/enterprise/idle/release")
+def release_enterprise_idle_activity(req: IdleActivityRequest):
+    return idle_sleep_manager.release_activity(env_id=req.env_id, user_id=req.user_id)
+
+
 @app.post("/api/enterprise/idle/activity")
 def record_enterprise_idle_activity(req: IdleActivityRequest):
     return idle_sleep_manager.record_activity(env_id=req.env_id, user_id=req.user_id)
@@ -1069,7 +1111,7 @@ def tick_enterprise_idle(advance_minutes: int = Query(15, ge=1, le=120)):
 
 @app.post("/api/enterprise/rightsize/analyze")
 def analyze_enterprise_rightsize(req: RightSizeAnalyzeRequest):
-    return rightsizing_engine.analyze_workload(
+    return rightsizing_engine.analyze_and_upsert(
         service_name=req.service_name,
         cloud_provider=req.cloud_provider,
         instance_type=req.instance_type,
@@ -1080,9 +1122,29 @@ def analyze_enterprise_rightsize(req: RightSizeAnalyzeRequest):
     )
 
 
+@app.post("/api/enterprise/storage/scan")
+def scan_enterprise_storage(req: StorageScanRequest):
+    return storage_auditor.ingest_volumes(req.volumes)
+
+
 @app.post("/api/enterprise/storage/archive")
 def archive_enterprise_storage(req: StorageArchiveRequest):
     return storage_auditor.archive_with_snapshot(volume_id=req.volume_id)
+
+
+@app.post("/api/enterprise/pr-audit")
+def audit_enterprise_pr(req: PrFinOpsAuditRequest):
+    diff = analyze_iac_cost_diff(req.baseline_text, req.pr_text)
+    markdown = generate_finops_pr_comment(req.baseline_text, req.pr_text, pr_number=req.pr_number)
+    return {"success": True, "diff": diff, "markdown": markdown}
+
+
+@app.get("/api/gainshare/pricing")
+def get_gainshare_pricing():
+    return {
+        "compute_catalog": CLOUD_PRICING_CATALOG,
+        "storage_and_egress": STORAGE_AND_EGRESS_PRICING,
+    }
 
 
 @app.post("/api/gainshare/non-ai")

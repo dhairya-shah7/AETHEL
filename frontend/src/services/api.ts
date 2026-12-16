@@ -1463,3 +1463,51 @@ export async function archiveEnterpriseVolume(volume_id: string): Promise<any> {
   } catch {}
   return { success: true, snapshot_id: `snap-aethel-${Date.now()}` };
 }
+
+export async function registerEnterpriseEnv(params: {
+  env_id: string;
+  cloud: string;
+  instance_type: string;
+  instances_count: number;
+  idle_timeout_min: number;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE}/api/enterprise/idle/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return await res.json();
+}
+
+export async function tickEnterpriseIdle(advance_minutes: number = 15): Promise<any> {
+  const res = await fetch(`${API_BASE}/api/enterprise/idle/tick?advance_minutes=${advance_minutes}`, {
+    method: 'POST',
+  });
+  return await res.json();
+}
+
+export async function analyzeEnterpriseRightSize(params: {
+  service_name: string;
+  cloud_provider: string;
+  instance_type: string;
+  node_count: number;
+  cpu_p95_pct: number;
+  ram_p95_pct: number;
+  db_conn_pct: number;
+}): Promise<any> {
+  const res = await fetch(`${API_BASE}/api/enterprise/rightsize/analyze`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return await res.json();
+}
+
+export async function runEnterprisePrAudit(baseline_text: string, pr_text: string): Promise<any> {
+  const res = await fetch(`${API_BASE}/api/enterprise/pr-audit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ baseline_text, pr_text }),
+  });
+  return await res.json();
+}

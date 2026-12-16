@@ -105,3 +105,40 @@ def test_enterprise_api_endpoints():
     gainshare = client.post("/api/gainshare/non-ai", json={"prod_instances_count": 4, "non_prod_instances_count": 2})
     assert gainshare.status_code == 200
     assert gainshare.json()["gross_savings_monthly_usd"] > 0
+
+    pricing = client.get("/api/gainshare/pricing")
+    assert pricing.status_code == 200
+    assert "aws" in pricing.json()["compute_catalog"]
+
+    reg = client.post(
+        "/api/enterprise/idle/register",
+        json={"env_id": "custom-qa-env", "cloud": "aws", "instance_type": "c5.xlarge", "instances_count": 2, "idle_timeout_min": 15},
+    )
+    assert reg.status_code == 200 and reg.json()["success"] is True
+
+    act = client.post("/api/enterprise/idle/activity", json={"env_id": "custom-qa-env", "user_id": "dev@company.com"})
+    assert act.status_code == 200 and act.json()["environment"]["status"] == "AWAKE"
+
+    rel = client.post("/api/enterprise/idle/release", json={"env_id": "custom-qa-env", "user_id": "dev@company.com"})
+    assert rel.status_code == 200 and len(rel.json()["environment"]["active_users"]) == 0
+
+    tick = client.post("/api/enterprise/idle/tick?advance_minutes=20")
+    assert tick.status_code == 200 and "custom-qa-env" in tick.json()["newly_slept"]
+
+    rs = client.post(
+        "/api/enterprise/rightsize/analyze",
+        json={"service_name": "custom-billing", "cloud_provider": "aws", "instance_type": "c5.4xlarge", "node_count": 3, "cpu_p95_pct": 12.0, "ram_p95_pct": 18.0, "db_conn_pct": 15.0},
+    )
+    assert rs.status_code == 200 and rs.json()["recommended_instance"] == "c5.xlarge"
+
+    scan = client.post(
+        "/api/enterprise/storage/scan",
+        json={"volumes": [{"volume_id": "vol-dyn-1", "name": "dyn-disk", "size_gb": 400, "volume_type": "gp2", "unattached_days": 25, "tags": {"Owner": "ops"}}]},
+    )
+    assert scan.status_code == 200 and scan.json()["eligible_monthly_savings_usd"] > 0
+
+    pr = client.post(
+        "/api/enterprise/pr-audit",
+        json={"baseline_text": 'instance_type = "c5.xlarge"', "pr_text": 'instance_type = "c5.4xlarge"'},
+    )
+    assert pr.status_code == 200 and pr.json()["diff"]["delta_monthly_usd"] > 0

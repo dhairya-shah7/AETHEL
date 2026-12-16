@@ -98,6 +98,35 @@ class StorageAuditor:
             return "COOLING_OFF"
         return "QUARANTINE_ELIGIBLE"
 
+    def ingest_volumes(self, volumes: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Ingests a company's live unattached volume list and computes dynamic safety statuses & savings."""
+        processed: List[Dict[str, Any]] = []
+        for raw in volumes:
+            size_gb = float(raw.get("size_gb", 0))
+            vtype = str(raw.get("volume_type", "gp3")).lower()
+            rate = STORAGE_AND_EGRESS_PRICING["ebs_gp2_gb_month"] if vtype == "gp2" else STORAGE_AND_EGRESS_PRICING["ebs_gp3_gb_month"]
+            snap_rate = STORAGE_AND_EGRESS_PRICING["snapshot_s3_gb_month"]
+            tags = raw.get("tags", {}) or {}
+            vol = {
+                "volume_id": raw["volume_id"],
+                "name": raw.get("name", raw["volume_id"]),
+                "size_gb": size_gb,
+                "volume_type": vtype,
+                "unattached_days": int(raw.get("unattached_days", 0)),
+                "owner": raw.get("owner", tags.get("Owner", "unassigned")),
+                "tags": tags,
+                "snapshot_id": raw.get("snapshot_id"),
+                "monthly_cost_usd": round(size_gb * rate, 2),
+                "projected_savings_usd": 0.0,
+            }
+            status = self.classify_volume(vol)
+            vol["status"] = status
+            if status in ("QUARANTINE_ELIGIBLE", "ARCHIVED_TO_SNAPSHOT"):
+                vol["projected_savings_usd"] = round(max(0.0, size_gb * (rate - snap_rate)), 2)
+            processed.append(vol)
+        self.volumes = processed
+        return self.get_summary()
+
     def archive_with_snapshot(self, volume_id: str) -> Dict[str, Any]:
         """Creates a compressed safety snapshot first, then archives the active volume."""
         for vol in self.volumes:
