@@ -85,21 +85,29 @@ export const Navbar: React.FC<NavbarProps> = ({
         marginBottom: 28,
         gap: 8
       }}>
-        {/* Left: Current Active Step Pill */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        {/* Left: Compact Brand / Mode Indicator (prevents center/right crowding) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <div style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            padding: '6px 12px',
+            padding: '5px 11px',
             borderRadius: 999,
             background: 'rgba(187, 244, 81, 0.12)',
             border: '1px solid rgba(187, 244, 81, 0.35)',
             color: '#bbf451',
             whiteSpace: 'nowrap'
           }}>
-            {current.icon}
-            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.4, whiteSpace: 'nowrap' }}>{current.title.toUpperCase()}</span>
+            <span style={{
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: backendOnline ? '#4ade80' : '#facc15',
+              display: 'inline-block'
+            }} />
+            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.5, whiteSpace: 'nowrap' }}>
+              AETHEL {workloadMode === 'enterprise' ? 'FINOPS' : 'OS'}
+            </span>
           </div>
         </div>
 
