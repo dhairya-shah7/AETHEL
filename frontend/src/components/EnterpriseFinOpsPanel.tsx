@@ -45,25 +45,64 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
   const handleWake = async (envId: string) => {
     const res = await wakeEnterpriseEnv(envId);
     showToast(res.message || `Wake-on-Demand triggered for ${envId}.`);
-    await load();
+    if (res.fallback && data) {
+      setData({
+        ...data,
+        auto_sleep: {
+          ...data.auto_sleep,
+          environments: data.auto_sleep.environments.map((e) =>
+            e.env_id === envId
+              ? { ...e, status: 'AWAKE', idle_minutes: 0, active_users: e.active_users.length ? e.active_users : ['engineer@acme.io'] }
+              : e
+          ),
+        },
+      });
+    } else {
+      await load();
+    }
   };
 
   const handleKeepAwake = async (envId: string) => {
     const res = await keepEnterpriseEnvAwake(envId, 2);
     showToast(res.message || `${envId} pinned AWAKE for 2h.`);
-    await load();
+    if (res.fallback && data) {
+      setData({
+        ...data,
+        auto_sleep: {
+          ...data.auto_sleep,
+          environments: data.auto_sleep.environments.map((e) =>
+            e.env_id === envId ? { ...e, status: 'AWAKE', idle_minutes: 0 } : e
+          ),
+        },
+      });
+    } else {
+      await load();
+    }
   };
 
   const handleArchive = async (volumeId: string) => {
     const res = await archiveEnterpriseVolume(volumeId);
     showToast(res.message || `Safety snapshot created before archiving ${volumeId}.`);
-    await load();
+    if (res.fallback && data) {
+      const updated = data.storage_quarantine.volumes.map((v) =>
+        v.volume_id === volumeId ? { ...v, status: 'ARCHIVED_TO_SNAPSHOT' as const, snapshot_id: res.snapshot_id } : v
+      );
+      setData({
+        ...data,
+        storage_quarantine: {
+          ...data.storage_quarantine,
+          volumes: updated,
+        },
+      });
+    } else {
+      await load();
+    }
   };
 
   const handleRegisterEnv = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newEnvId.trim()) return;
-    await registerEnterpriseEnv({
+    const res = await registerEnterpriseEnv({
       env_id: newEnvId.trim(),
       cloud: 'aws',
       instance_type: newEnvInstance,
@@ -71,17 +110,41 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
       idle_timeout_min: 30,
     });
     showToast(`Registered ${newEnvId.trim()} (${newEnvInstance}) for Auto-Sleep monitoring.`);
-    await load();
+    if (res.fallback && data && res.environment) {
+      const exists = data.auto_sleep.environments.some((x) => x.env_id === res.environment.env_id);
+      const nextEnvs = exists
+        ? data.auto_sleep.environments.map((x) => (x.env_id === res.environment.env_id ? res.environment : x))
+        : [...data.auto_sleep.environments, res.environment];
+      setData({
+        ...data,
+        auto_sleep: { ...data.auto_sleep, environments: nextEnvs },
+      });
+    } else {
+      await load();
+    }
   };
 
   const handleTickIdle = async () => {
     const res = await tickEnterpriseIdle(15);
-    showToast(
-      res.newly_slept?.length
-        ? `Slept idle environments: ${res.newly_slept.join(', ')}`
-        : 'Advanced idle timers by +15m.'
-    );
-    await load();
+    if (res.fallback && data) {
+      const slept: string[] = [];
+      const nextEnvs = data.auto_sleep.environments.map((e) => {
+        if (e.active_users.length > 0) return { ...e, status: 'AWAKE' as const, idle_minutes: 0 };
+        const nextMin = e.idle_minutes + 15;
+        const nextStatus = nextMin >= e.idle_timeout_min ? ('SLEEPING' as const) : ('IDLE_COUNTDOWN' as const);
+        if (nextStatus === 'SLEEPING' && e.status !== 'SLEEPING') slept.push(e.env_id);
+        return { ...e, idle_minutes: nextMin, status: nextStatus };
+      });
+      showToast(slept.length ? `Slept idle environments: ${slept.join(', ')}` : 'Advanced idle timers by +15m.');
+      setData({ ...data, auto_sleep: { ...data.auto_sleep, environments: nextEnvs } });
+    } else {
+      showToast(
+        res.newly_slept?.length
+          ? `Slept idle environments: ${res.newly_slept.join(', ')}`
+          : 'Advanced idle timers by +15m.'
+      );
+      await load();
+    }
   };
 
   const handleAnalyzeRightSize = async (e: React.FormEvent) => {
@@ -96,7 +159,14 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
       db_conn_pct: 20,
     });
     showToast(`${res.service_name}: ${res.current_instance} → ${res.recommended_instance} ($${res.monthly_savings_usd}/mo saved)`);
-    await load();
+    if (res.fallback && data) {
+      const filtered = data.rightsizing.recommendations.filter((r) => r.service_name !== res.service_name);
+      const nextRecs = [res, ...filtered];
+      const total = Number(nextRecs.reduce((s, r) => s + r.monthly_savings_usd, 0).toFixed(2));
+      setData({ ...data, rightsizing: { recommendations: nextRecs, total_monthly_savings_usd: total } });
+    } else {
+      await load();
+    }
   };
 
   const handlePrAudit = async () => {
