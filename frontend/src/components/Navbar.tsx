@@ -41,8 +41,8 @@ interface NavbarProps {
 const tabMeta: Record<TabType, { title: string; subtitle: string; icon: React.ReactNode }> = {
   showcase: { title: '1. Overview', subtitle: 'How AETHEL Protects Servers & Cuts Bills', icon: <Sparkles size={16} /> },
   cockpit: { title: '2. Live Test', subtitle: 'Real Memory Savings Test & Cloud Traffic Replay', icon: <Cpu size={16} /> },
-  gainshare: { title: '3. Savings Calculator', subtitle: 'Calculate Exact Cash & Carbon Saved on AWS, Azure & GCP', icon: <Zap size={16} /> },
-  overview: { title: '4. Diagnostics & Global ESG', subtitle: 'Global GHG Protocol Scope 2 & Multi-Region Telemetry', icon: <Layers size={16} /> },
+  gainshare: { title: '3. Savings', subtitle: 'Calculate Exact Cash & Carbon Saved on AWS, Azure & GCP', icon: <Zap size={16} /> },
+  overview: { title: '4. Diagnostics', subtitle: 'Global GHG Protocol Scope 2 & Multi-Region Telemetry', icon: <Layers size={16} /> },
   thermal: { title: 'ThermalOps Co-Scheduler', subtitle: 'Silicon Thermal Equilibrium & Resilience Bunker', icon: <Flame size={16} /> },
   telemetry: { title: 'Kernel Telemetry', subtitle: 'RAPL & NVML Power Oscilloscope', icon: <Activity size={16} /> },
   boavizta: { title: 'Boavizta SCI Engine', subtitle: 'Hardware Embodied & Operational Carbon', icon: <Cpu size={16} /> },
@@ -71,44 +71,48 @@ export const Navbar: React.FC<NavbarProps> = ({
         top: 16,
         zIndex: 100,
         width: '100%',
+        boxSizing: 'border-box',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '12px 22px',
+        flexWrap: 'wrap',
+        padding: '10px 16px',
         background: 'rgba(5, 31, 32, 0.85)',
         backdropFilter: 'blur(28px) saturate(180%)',
         WebkitBackdropFilter: 'blur(28px) saturate(180%)',
         borderRadius: 9999,
         border: '1px solid rgba(142, 182, 155, 0.25)',
         boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(218, 241, 222, 0.25)',
-        marginBottom: 32,
-        gap: 12
+        marginBottom: 28,
+        gap: 8
       }}>
         {/* Left: Current Active Step Pill */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
-            padding: '6px 14px',
+            gap: 6,
+            padding: '6px 12px',
             borderRadius: 999,
             background: 'rgba(187, 244, 81, 0.12)',
             border: '1px solid rgba(187, 244, 81, 0.35)',
-            color: '#bbf451'
+            color: '#bbf451',
+            whiteSpace: 'nowrap'
           }}>
             {current.icon}
-            <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.5 }}>{current.title.toUpperCase()}</span>
+            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.4, whiteSpace: 'nowrap' }}>{current.title.toUpperCase()}</span>
           </div>
         </div>
 
-        {/* Center: 3-Step App Flow Switcher */}
+        {/* Center: 4-Step App Flow Switcher */}
         <div className="navbar-step-switcher" style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 4,
           background: 'rgba(2, 13, 14, 0.7)',
-          padding: '4px 6px',
+          padding: '4px 5px',
           borderRadius: 999,
-          border: '1px solid rgba(142, 182, 155, 0.25)'
+          border: '1px solid rgba(142, 182, 155, 0.25)',
+          flexShrink: 0
         }}>
           <button
             onClick={() => setActiveTab('showcase')}
@@ -116,15 +120,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               background: activeTab === 'showcase' ? '#bbf451' : 'transparent',
               color: activeTab === 'showcase' ? '#051f20' : '#DAF1DE',
               fontWeight: activeTab === 'showcase' ? 800 : 600,
-              fontSize: 12,
-              padding: '6px 14px',
+              fontSize: 11.5,
+              padding: '6px 11px',
               borderRadius: 999,
               border: 'none',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               display: 'flex',
               alignItems: 'center',
-              gap: 6
+              gap: 5,
+              whiteSpace: 'nowrap'
             }}
           >
             <Sparkles size={13} />
@@ -137,15 +142,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               background: activeTab === 'cockpit' ? '#bbf451' : 'transparent',
               color: activeTab === 'cockpit' ? '#051f20' : '#DAF1DE',
               fontWeight: activeTab === 'cockpit' ? 800 : 600,
-              fontSize: 12,
-              padding: '6px 14px',
+              fontSize: 11.5,
+              padding: '6px 11px',
               borderRadius: 999,
               border: 'none',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               display: 'flex',
               alignItems: 'center',
-              gap: 6
+              gap: 5,
+              whiteSpace: 'nowrap'
             }}
           >
             <Cpu size={13} />
@@ -158,15 +164,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               background: activeTab === 'gainshare' ? '#bbf451' : 'transparent',
               color: activeTab === 'gainshare' ? '#051f20' : '#DAF1DE',
               fontWeight: activeTab === 'gainshare' ? 800 : 600,
-              fontSize: 12,
-              padding: '6px 14px',
+              fontSize: 11.5,
+              padding: '6px 11px',
               borderRadius: 999,
               border: 'none',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               display: 'flex',
               alignItems: 'center',
-              gap: 6
+              gap: 5,
+              whiteSpace: 'nowrap'
             }}
           >
             <Zap size={13} />
@@ -179,15 +186,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               background: activeTab === 'overview' ? '#bbf451' : 'transparent',
               color: activeTab === 'overview' ? '#051f20' : '#DAF1DE',
               fontWeight: activeTab === 'overview' ? 800 : 600,
-              fontSize: 12,
-              padding: '6px 14px',
+              fontSize: 11.5,
+              padding: '6px 11px',
               borderRadius: 999,
               border: 'none',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
               display: 'flex',
               alignItems: 'center',
-              gap: 6
+              gap: 5,
+              whiteSpace: 'nowrap'
             }}
           >
             <Layers size={13} />
@@ -196,46 +204,51 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right: Workload Mode Switcher & Cluster Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {setWorkloadMode && (
             <div style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 4,
+              gap: 3,
               background: 'rgba(2, 13, 14, 0.7)',
-              padding: '3px 5px',
+              padding: '3px 4px',
               borderRadius: 999,
-              border: '1px solid rgba(142, 182, 155, 0.25)'
+              border: '1px solid rgba(142, 182, 155, 0.25)',
+              whiteSpace: 'nowrap'
             }}>
               <button
                 onClick={() => setWorkloadMode('ai')}
+                title="AI / GPU Cluster Mode"
                 style={{
                   background: workloadMode === 'ai' ? '#bbf451' : 'transparent',
                   color: workloadMode === 'ai' ? '#051f20' : '#DAF1DE',
                   fontWeight: 700,
                   fontSize: 11,
-                  padding: '4px 10px',
+                  padding: '4px 9px',
                   borderRadius: 999,
                   border: 'none',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 AI / GPU
               </button>
               <button
                 onClick={() => setWorkloadMode('enterprise')}
+                title="Enterprise (Non-AI) FinOps Mode"
                 style={{
                   background: workloadMode === 'enterprise' ? '#bbf451' : 'transparent',
                   color: workloadMode === 'enterprise' ? '#051f20' : '#DAF1DE',
                   fontWeight: 700,
                   fontSize: 11,
-                  padding: '4px 10px',
+                  padding: '4px 9px',
                   borderRadius: 999,
                   border: 'none',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
                 }}
               >
-                Enterprise (Non-AI)
+                Non-AI
               </button>
             </div>
           )}

@@ -96,6 +96,7 @@ export default function App() {
               setActiveTab={setActiveTab}
               surgeActive={surgeActive}
               selectedCluster={selectedCluster}
+              workloadMode={workloadMode}
             />
           )}
 

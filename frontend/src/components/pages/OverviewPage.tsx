@@ -16,7 +16,8 @@ import {
   fetchReplacementMatrix,
   AuditHistoryEvent,
   LiveNodeTelemetry,
-  ReplacementMatrixResult
+  ReplacementMatrixResult,
+  WorkloadMode
 } from '../../services/api';
 
 interface OverviewPageProps {
@@ -24,10 +25,12 @@ interface OverviewPageProps {
   setActiveTab: (tab: TabType) => void;
   surgeActive: boolean;
   selectedCluster: string;
+  workloadMode?: WorkloadMode;
 }
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
-  setActiveTab
+  setActiveTab,
+  workloadMode = 'ai'
 }) => {
   const [backendHealthy, setBackendHealthy] = useState<boolean | null>(null);
   const [liveNode, setLiveNode] = useState<LiveNodeTelemetry | null>(null);
@@ -165,7 +168,35 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {matrix.comparison_pillars.map((p, idx) => (
+            {(workloadMode === 'enterprise'
+              ? [
+                  {
+                    capability: 'Dev & Staging Smart Auto-Sleep',
+                    advantage: 'Cuts 40–65% off non-prod compute without blocking night/global teams',
+                    legacy_tools: 'Rigid cron scripts or AWS Instance Scheduler that shut off servers mid-work.',
+                    aethel_autonomous: 'Activity-based idle leases + Wake-on-Demand proxy + 2h keep-awake overrides.',
+                  },
+                  {
+                    capability: 'P95 CPU, RAM & DB Right-Sizing',
+                    advantage: '20–35% lower monthly VM & RDS bills with zero latency regression',
+                    legacy_tools: 'Kubecost / CloudWatch dashboards that only alert without exact swap targets.',
+                    aethel_autonomous: 'Rolling P95 peak analysis outputs exact instance swaps & monthly USD delta.',
+                  },
+                  {
+                    capability: 'Safe Storage Quarantine (Snapshot-Before-Delete)',
+                    advantage: '70–85% savings on orphaned disks with zero data-loss risk',
+                    legacy_tools: 'Manual EBS cleanup or risky scripts that delete attached/audit volumes.',
+                    aethel_autonomous: '14–30d cooling-off + DeleteLock tag checks + compressed S3 safety snapshot first.',
+                  },
+                  {
+                    capability: 'Shift-Left GitHub PR Cost Guardrail',
+                    advantage: 'Stops oversized servers & legacy gp2 volumes before merge',
+                    legacy_tools: 'Separate Infracost + custom OPA/tagging pipelines to maintain.',
+                    aethel_autonomous: 'Built-in GitHub Action posts monthly USD & Scope 2 CO2e diff on every PR.',
+                  },
+                ]
+              : matrix.comparison_pillars
+            ).map((p, idx) => (
               <div
                 key={idx}
                 style={{
