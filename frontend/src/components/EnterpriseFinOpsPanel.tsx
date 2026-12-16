@@ -263,11 +263,14 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
             <option value="m5.large">m5.large</option>
           </select>
           <button type="submit" style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#bbf451', color: '#051f20', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>
-            + Register Environment
+            + Add Server
           </button>
         </form>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-          {data.auto_sleep.environments.map((env) => (
+          {data.auto_sleep.environments.map((env) => {
+            const statusLabel =
+              env.status === 'SLEEPING' ? 'SLEEPING' : env.status === 'AWAKE' ? 'IN USE' : 'GOING TO SLEEP';
+            return (
             <div key={env.env_id} style={{
               padding: 14,
               borderRadius: 12,
@@ -287,11 +290,11 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
                   background: env.status === 'SLEEPING' ? 'rgba(56, 189, 248, 0.16)' : env.status === 'AWAKE' ? 'rgba(187, 244, 81, 0.16)' : 'rgba(250, 204, 21, 0.16)',
                   color: env.status === 'SLEEPING' ? '#38bdf8' : env.status === 'AWAKE' ? '#bbf451' : '#facc15',
                 }}>
-                  {env.status}
+                  {statusLabel}
                 </span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-                {env.cloud} • {env.instances_count}× {env.instance_type} • Active users: {env.active_users.length}
+                {env.cloud} • {env.instances_count}× {env.instance_type} • People using it: {env.active_users.length}
               </div>
               <div style={{ fontSize: 12, color: '#DAF1DE' }}>
                 Slept {env.hours_slept_month}h/mo → <strong>${env.monthly_saved_usd.toFixed(2)} saved</strong>
@@ -315,7 +318,7 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
                     gap: 4,
                   }}
                 >
-                  <Sun size={12} /> Wake on Demand
+                  <Sun size={12} /> Wake Up
                 </button>
                 <button
                   onClick={() => handleKeepAwake(env.env_id)}
@@ -330,11 +333,12 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
                     cursor: 'pointer',
                   }}
                 >
-                  Keep Awake 2h
+                  Keep On 2h
                 </button>
               </div>
             </div>
-          ))}
+          );
+          })}
         </div>
       </div>
 
@@ -385,7 +389,7 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
                 {rec.node_count}× {rec.current_instance} → {rec.recommended_instance}
               </div>
               <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-                P95 CPU: {rec.cpu_p95_pct}% • P95 RAM: {rec.ram_p95_pct}% • DB Conn: {rec.db_conn_pct}%
+                Peak CPU: {rec.cpu_p95_pct}% • Peak Memory: {rec.ram_p95_pct}% • Database Load: {rec.db_conn_pct}%
               </div>
               <div style={{ fontSize: 13, color: '#DAF1DE', marginTop: 4 }}>
                 ${rec.current_monthly_usd.toFixed(0)} → ${rec.target_monthly_usd.toFixed(0)}/mo (<strong>Save ${rec.monthly_savings_usd.toFixed(2)}/mo</strong>)
@@ -412,7 +416,16 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
           Never deletes blindly. Skips protected/production disks, notifies the owner, and saves a compressed backup first.
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
-          {data.storage_quarantine.volumes.map((vol) => (
+          {data.storage_quarantine.volumes.map((vol) => {
+            const volLabel =
+              vol.status === 'QUARANTINE_ELIGIBLE'
+                ? 'Ready to Back Up'
+                : vol.status === 'PROTECTED'
+                ? 'Protected'
+                : vol.status === 'COOLING_OFF'
+                ? 'Waiting (New)'
+                : 'Backed Up';
+            return (
             <div key={vol.volume_id} style={{
               padding: 14,
               borderRadius: 12,
@@ -425,11 +438,11 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontWeight: 700, color: '#FFFFFF', fontSize: 13 }}>{vol.name}</span>
                 <span style={{ fontSize: 10, fontWeight: 800, color: vol.status === 'PROTECTED' ? '#38bdf8' : '#bbf451' }}>
-                  {vol.status}
+                  {volLabel}
                 </span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-                {vol.size_gb} GB ({vol.volume_type}) • Unattached {vol.unattached_days}d • Owner: {vol.owner}
+                {vol.size_gb} GB • Unused for {vol.unattached_days} days • Team: {vol.owner}
               </div>
               {vol.status === 'QUARANTINE_ELIGIBLE' && (
                 <button
@@ -446,21 +459,22 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
                     cursor: 'pointer',
                   }}
                 >
-                  Snapshot &amp; Archive (Save ${vol.projected_savings_usd.toFixed(2)}/mo)
+                  Back Up &amp; Save ${vol.projected_savings_usd.toFixed(2)}/mo
                 </button>
               )}
               {vol.status === 'PROTECTED' && (
                 <div style={{ fontSize: 11, color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <ShieldCheck size={12} /> Protected by DeleteLock / Production tag
+                  <ShieldCheck size={12} /> Protected (Production / Locked)
                 </div>
               )}
               {vol.status === 'ARCHIVED_TO_SNAPSHOT' && (
                 <div style={{ fontSize: 11, color: '#bbf451' }}>
-                  ✓ Archived to {vol.snapshot_id} (Saving ${vol.projected_savings_usd.toFixed(2)}/mo)
+                  ✓ Backed up ({vol.snapshot_id}) • Saving ${vol.projected_savings_usd.toFixed(2)}/mo
                 </div>
               )}
             </div>
-          ))}
+          );
+          })}
         </div>
       </div>
 
@@ -481,7 +495,7 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
               onClick={handlePrAudit}
               style={{ padding: '8px 14px', borderRadius: 999, border: '1px solid rgba(187, 244, 81, 0.45)', background: 'rgba(187, 244, 81, 0.14)', color: '#bbf451', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
             >
-              Run PR Cost Audit
+              Check Cost Impact
             </button>
             {onNavigateNext && (
               <button

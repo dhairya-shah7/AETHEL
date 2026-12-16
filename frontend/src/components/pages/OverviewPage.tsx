@@ -67,13 +67,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div>
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#bbf451' }}>
-              SYSTEM & API DIAGNOSTICS
+              SYSTEM HEALTH &amp; TOOL COMPARISON
             </span>
             <h1 style={{ fontSize: 24, fontWeight: 800, color: '#FFFFFF', margin: '4px 0 6px 0' }}>
-              Kernel Health, Replacement Matrix & Persisted Audit Trail
+              System Status &amp; Why Companies Use AETHEL
             </h1>
             <p style={{ fontSize: 13, color: 'var(--c-sage)', margin: 0 }}>
-              Live status of the FastAPI GreenOps kernel, SQLite ledger persistence, and head-to-head stack consolidation.
+              Live health check of the AETHEL engine, saved event history, and how it replaces multiple separate cloud tools.
             </p>
           </div>
 

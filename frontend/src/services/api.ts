@@ -1586,12 +1586,12 @@ export async function runEnterprisePrAudit(baseline_text: string, pr_text: strin
   const prMo = prInst.reduce((s, i) => s + (rates[i] ?? 0.192) * 720, 0);
   const delta = Number((prMo - baseMo).toFixed(2));
   const warnings: string[] = [];
-  if (pr_text.includes('gp2')) warnings.push('Legacy `gp2` EBS volume detected; switch to `gp3` for 20% storage savings.');
-  if (!pr_text.includes('Owner') && !pr_text.includes('CostCenter')) warnings.push('Missing `Owner` / `CostCenter` FinOps governance tag.');
-  const icon = delta > 50 ? '🔴' : delta < 0 ? '🟢' : '⚪';
+  if (pr_text.includes('gp2')) warnings.push('Old storage type (gp2) used — switch to gp3 to save 20% on disk cost.');
+  if (!pr_text.includes('Owner') && !pr_text.includes('CostCenter')) warnings.push('No owner tagged on this server — add an Owner tag so finance knows who owns it.');
+  const icon = delta > 50 ? '🔴 Cost Warning' : delta < 0 ? '🟢 Money Saved' : '⚪ No Cost Change';
   return {
     success: true,
     fallback: true,
-    markdown: `### ${icon} AETHEL Shift-Left FinOps & Carbon PR Guardrail\n\nBase: ${baseInst.join(', ') || 'none'} ($${baseMo.toFixed(2)}/mo) → PR: ${prInst.join(', ') || 'none'} ($${prMo.toFixed(2)}/mo)\nMonthly Delta: ${delta >= 0 ? '+' : ''}$${delta.toFixed(2)}/mo | Scope 2 Carbon Delta: ${(delta * 0.18).toFixed(2)} kg CO2e/mo\n${warnings.length ? warnings.map((w) => `- ⚠️ ${w}`).join('\n') : '- ✅ All FinOps policies passed.'}`,
+    markdown: `${icon}: Monthly bill change is ${delta >= 0 ? '+' : ''}$${delta.toFixed(2)}/mo\nBefore: ${baseInst.join(', ') || 'none'} ($${baseMo.toFixed(2)}/mo) → After: ${prInst.join(', ') || 'none'} ($${prMo.toFixed(2)}/mo)\nExtra Carbon: ${(delta * 0.18).toFixed(2)} kg CO2/mo\n${warnings.length ? warnings.map((w) => `- ⚠️ ${w}`).join('\n') : '- ✅ All cost & ownership checks passed.'}`,
   };
 }
