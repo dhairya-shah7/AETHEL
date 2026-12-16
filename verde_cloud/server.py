@@ -19,6 +19,7 @@ if parent_dir not in sys.path:
 from verde_cloud.action.profiler import VerdeTelemetryProfiler, INSTANCE_POWER_PROFILES, GRID_EMISSION_FACTORS
 from verde_cloud.action.pr_commenter import generate_markdown_badge
 from verde_cloud.gainshare.cost_engine import VerdeGainShareEngine, CLOUD_PRICING_CATALOG
+from verde_cloud.gainshare.storage_auditor import StorageAuditor
 from verde_cloud.gainshare.aws_billing import (
     fetch_aws_cost_explorer_spend,
     reconcile_gainshare_statement,
@@ -26,6 +27,7 @@ from verde_cloud.gainshare.aws_billing import (
 )
 from verde_cloud.compliance.brsr_reporter import SebiBrsrAuditReporter
 from verde_cloud.thermal.co_scheduler import CoScheduler
+from verde_cloud.thermal.enterprise_optimizer import IdleSleepManager, RightSizingEngine
 from verde_cloud.engine.real_optimizer import RealHardwareOptimizer
 from verde_cloud.engine.trace_player import TracePlayer
 from verde_cloud.engine.workload_compiler import SemanticModelRouter, ToolReplacementArbiter, LiveInferenceGateway
@@ -124,6 +126,9 @@ class AstDistillRequest(BaseModel):
 co_scheduler = CoScheduler(node_count=16)
 real_optimizer = RealHardwareOptimizer(hidden_dim=2048, batch_size=64)
 trace_player = TracePlayer(dataset_id="alibaba_pai_gpu")
+idle_sleep_manager = IdleSleepManager()
+rightsizing_engine = RightSizingEngine()
+storage_auditor = StorageAuditor()
 
 class BenchmarkRequest(BaseModel):
     iterations: int = Field(default=30, ge=5, le=100)
@@ -981,6 +986,120 @@ def get_trace_frame(
     if trace_player.dataset_id != dataset_id:
         trace_player = TracePlayer(dataset_id=dataset_id)
     return trace_player.get_frame(second=second)
+
+
+# ----------------- Enterprise (Non-AI) FinOps Endpoints -----------------
+class IdleActivityRequest(BaseModel):
+    env_id: str
+    user_id: str = "engineer@acme.io"
+
+
+class KeepAwakeRequest(BaseModel):
+    env_id: str
+    hours: float = Field(default=2.0, ge=0.5, le=24.0)
+
+
+class RightSizeAnalyzeRequest(BaseModel):
+    service_name: str = "custom-api-service"
+    cloud_provider: str = "aws"
+    instance_type: str = "c5.4xlarge"
+    node_count: int = Field(default=4, ge=1, le=500)
+    cpu_p95_pct: float = Field(default=15.0, ge=0.0, le=100.0)
+    ram_p95_pct: float = Field(default=20.0, ge=0.0, le=100.0)
+    db_conn_pct: float = Field(default=22.0, ge=0.0, le=100.0)
+
+
+class StorageArchiveRequest(BaseModel):
+    volume_id: str
+
+
+class NonAiGainShareRequest(BaseModel):
+    workload_name: str = "Enterprise SaaS Production & Staging"
+    cloud_provider: str = "aws"
+    baseline_instance: str = "c5.4xlarge"
+    rightsized_instance: str = "c5.xlarge"
+    prod_instances_count: int = Field(default=10, ge=1, le=500)
+    non_prod_instances_count: int = Field(default=8, ge=0, le=500)
+    non_prod_hours_slept_per_month: float = Field(default=440.0, ge=0.0, le=720.0)
+    unattached_storage_gb: float = Field(default=2000.0, ge=0.0)
+    cross_az_egress_gb_saved: float = Field(default=5000.0, ge=0.0)
+    commission_rate: float = Field(default=0.20, ge=0.05, le=0.40)
+
+
+@app.get("/api/enterprise/overview")
+def get_enterprise_overview():
+    """Returns Non-AI Auto-Sleep environments, CPU/RAM Right-Sizing recommendations, and Storage Quarantine queue."""
+    sleep_summary = idle_sleep_manager.evaluate_idle_states(advance_minutes=0)
+    rightsize_savings = sum(r["monthly_savings_usd"] for r in rightsizing_engine.recommendations)
+    storage_summary = storage_auditor.get_summary()
+    total_monthly = round(
+        sleep_summary["total_monthly_saved_usd"]
+        + rightsize_savings
+        + storage_summary["eligible_monthly_savings_usd"]
+        + storage_summary["realized_monthly_savings_usd"],
+        2,
+    )
+    return {
+        "success": True,
+        "mode": "enterprise_non_ai",
+        "auto_sleep": sleep_summary,
+        "rightsizing": {
+            "recommendations": rightsizing_engine.recommendations,
+            "total_monthly_savings_usd": round(rightsize_savings, 2),
+        },
+        "storage_quarantine": storage_summary,
+        "total_monthly_opportunity_usd": total_monthly,
+    }
+
+
+@app.post("/api/enterprise/idle/activity")
+def record_enterprise_idle_activity(req: IdleActivityRequest):
+    return idle_sleep_manager.record_activity(env_id=req.env_id, user_id=req.user_id)
+
+
+@app.post("/api/enterprise/idle/keep-awake")
+def keep_enterprise_env_awake(req: KeepAwakeRequest):
+    return idle_sleep_manager.keep_awake(env_id=req.env_id, hours=req.hours)
+
+
+@app.post("/api/enterprise/idle/tick")
+def tick_enterprise_idle(advance_minutes: int = Query(15, ge=1, le=120)):
+    return idle_sleep_manager.evaluate_idle_states(advance_minutes=advance_minutes)
+
+
+@app.post("/api/enterprise/rightsize/analyze")
+def analyze_enterprise_rightsize(req: RightSizeAnalyzeRequest):
+    return rightsizing_engine.analyze_workload(
+        service_name=req.service_name,
+        cloud_provider=req.cloud_provider,
+        instance_type=req.instance_type,
+        node_count=req.node_count,
+        cpu_p95_pct=req.cpu_p95_pct,
+        ram_p95_pct=req.ram_p95_pct,
+        db_conn_pct=req.db_conn_pct,
+    )
+
+
+@app.post("/api/enterprise/storage/archive")
+def archive_enterprise_storage(req: StorageArchiveRequest):
+    return storage_auditor.archive_with_snapshot(volume_id=req.volume_id)
+
+
+@app.post("/api/gainshare/non-ai")
+def calculate_non_ai_gainshare(req: NonAiGainShareRequest):
+    engine = VerdeGainShareEngine(commission_rate=req.commission_rate)
+    return engine.calculate_non_ai_savings(
+        workload_name=req.workload_name,
+        cloud_provider=req.cloud_provider,
+        baseline_instance=req.baseline_instance,
+        rightsized_instance=req.rightsized_instance,
+        prod_instances_count=req.prod_instances_count,
+        non_prod_instances_count=req.non_prod_instances_count,
+        non_prod_hours_slept_per_month=req.non_prod_hours_slept_per_month,
+        unattached_storage_gb=req.unattached_storage_gb,
+        cross_az_egress_gb_saved=req.cross_az_egress_gb_saved,
+    )
+
 
 if __name__ == "__main__":
     import uvicorn

@@ -14,35 +14,59 @@ import {
   Check,
   X
 } from 'lucide-react';
-import { fetchABLedger, ABLedgerResult } from '../../services/api';
+import { fetchABLedger, ABLedgerResult, WorkloadMode } from '../../services/api';
 
 interface GainSharePageProps {
   onNavigatePrev?: () => void;
   onNavigateNext?: () => void;
   onRestart?: () => void;
+  workloadMode?: WorkloadMode;
 }
 
 const CLOUD_HOURLY_RATES: Record<string, number> = {
   'g4dn.xlarge': 0.526,
   'p4d.24xlarge': 32.77,
   'c5.4xlarge': 0.680,
+  'c5.xlarge': 0.170,
+  'm5.large': 0.096,
+  'm5.xlarge': 0.192,
+  'db.m6i.xlarge': 0.356,
+  'db.r6g.large': 0.260,
   'a2-highgpu-1g': 3.67,
-  'Standard_D4s_v5': 0.192
+  'Standard_D4s_v5': 0.192,
+  'Standard_D8s_v5': 0.384
 };
 
 export const GainSharePage: React.FC<GainSharePageProps> = ({
   onNavigatePrev,
   onNavigateNext,
-  onRestart
+  onRestart,
+  workloadMode = 'ai'
 }) => {
-  const [workloadName, setWorkloadName] = useState('Enterprise AI Model Serving Cluster');
+  const [workloadName, setWorkloadName] = useState(
+    workloadMode === 'enterprise' ? 'Enterprise SaaS Production & Staging' : 'Enterprise AI Model Serving Cluster'
+  );
   const [cloudProvider, setCloudProvider] = useState('aws');
-  const [instanceType, setInstanceType] = useState('g4dn.xlarge');
-  const [nodesCount, setNodesCount] = useState(25);
+  const [instanceType, setInstanceType] = useState(workloadMode === 'enterprise' ? 'c5.4xlarge' : 'g4dn.xlarge');
+  const [nodesCount, setNodesCount] = useState(workloadMode === 'enterprise' ? 18 : 25);
   const [baselineHours, setBaselineHours] = useState(720);
-  const [reductionPct, setReductionPct] = useState(36);
+  const [reductionPct, setReductionPct] = useState(workloadMode === 'enterprise' ? 38 : 36);
   const [commissionRate, setCommissionRate] = useState(0.20);
   const [abLedger, setAbLedger] = useState<ABLedgerResult | null>(null);
+
+  useEffect(() => {
+    if (workloadMode === 'enterprise') {
+      setWorkloadName('Enterprise SaaS Production & Staging');
+      setInstanceType('c5.4xlarge');
+      setNodesCount(18);
+      setReductionPct(38);
+    } else {
+      setWorkloadName('Enterprise AI Model Serving Cluster');
+      setInstanceType('g4dn.xlarge');
+      setNodesCount(25);
+      setReductionPct(36);
+    }
+  }, [workloadMode]);
 
   useEffect(() => {
     fetchABLedger().then(setAbLedger);

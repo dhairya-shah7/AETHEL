@@ -13,6 +13,7 @@ import {
   Sparkles,
   Sliders
 } from 'lucide-react';
+import { WorkloadMode } from '../services/api';
 
 export type TabType = 
   | 'showcase'
@@ -33,6 +34,8 @@ interface NavbarProps {
   setSelectedCluster: (cluster: string) => void;
   onTriggerAudit: () => void;
   backendOnline: boolean;
+  workloadMode?: WorkloadMode;
+  setWorkloadMode?: (mode: WorkloadMode) => void;
 }
 
 const tabMeta: Record<TabType, { title: string; subtitle: string; icon: React.ReactNode }> = {
@@ -54,7 +57,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   selectedCluster,
   setSelectedCluster,
   onTriggerAudit,
-  backendOnline
+  backendOnline,
+  workloadMode = 'ai',
+  setWorkloadMode
 }) => {
   const current = tabMeta[activeTab] || tabMeta.showcase;
 
@@ -190,8 +195,50 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </div>
 
-        {/* Right: Cluster Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+        {/* Right: Workload Mode Switcher & Cluster Selector */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+          {setWorkloadMode && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              background: 'rgba(2, 13, 14, 0.7)',
+              padding: '3px 5px',
+              borderRadius: 999,
+              border: '1px solid rgba(142, 182, 155, 0.25)'
+            }}>
+              <button
+                onClick={() => setWorkloadMode('ai')}
+                style={{
+                  background: workloadMode === 'ai' ? '#bbf451' : 'transparent',
+                  color: workloadMode === 'ai' ? '#051f20' : '#DAF1DE',
+                  fontWeight: 700,
+                  fontSize: 11,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                AI / GPU
+              </button>
+              <button
+                onClick={() => setWorkloadMode('enterprise')}
+                style={{
+                  background: workloadMode === 'enterprise' ? '#bbf451' : 'transparent',
+                  color: workloadMode === 'enterprise' ? '#051f20' : '#DAF1DE',
+                  fontWeight: 700,
+                  fontSize: 11,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                Enterprise (Non-AI)
+              </button>
+            </div>
+          )}
           <div style={{
             display: 'flex',
             alignItems: 'center',

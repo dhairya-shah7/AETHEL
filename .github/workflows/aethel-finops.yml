@@ -1,0 +1,57 @@
+name: AETHEL FinOps PR Guardrail
+
+on:
+  pull_request:
+    paths:
+      - "**/*.tf"
+      - "**/*.yaml"
+      - "**/*.yml"
+      - "**/docker-compose*"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  finops-pr-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate AETHEL PR Cost Comment
+        id: audit
+        run: |
+          python - << 'EOF'
+          import os, subprocess
+          from verde_cloud.action.pr_commenter import generate_finops_pr_comment
+
+          base_ref = os.environ.get("GITHUB_BASE_REF", "main")
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", f"origin/{base_ref}...HEAD"], text=True
+          ).splitlines()
+          iac_files = [f for f in changed if f.endswith((".tf", ".yaml", ".yml"))]
+          base_text, pr_text = "", ""
+          for path in iac_files:
+              try:
+                  base_text += subprocess.check_output(["git", "show", f"origin/{base_ref}:{path}"], text=True) + "\n"
+              except subprocess.CalledProcessError:
+                  pass
+              if os.path.exists(path):
+                  with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                      pr_text += fh.read() + "\n"
+          md = generate_finops_pr_comment(base_text, pr_text)
+          with open("aethel_pr_comment.md", "w", encoding="utf-8") as out:
+              out.write(md)
+          EOF
+
+      - name: Post or Update PR Comment
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: aethel-finops-guardrail
+          path: aethel_pr_comment.md

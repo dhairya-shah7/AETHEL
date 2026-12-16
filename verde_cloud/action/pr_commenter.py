@@ -1,5 +1,8 @@
 import json
+import re
 import sys
+from typing import Dict, Any, List, Optional
+from verde_cloud.gainshare.cost_engine import CLOUD_PRICING_CATALOG, STORAGE_AND_EGRESS_PRICING
 
 def generate_markdown_badge(baseline_metrics, current_metrics, pr_number=None):
     """
@@ -49,6 +52,77 @@ def generate_markdown_badge(baseline_metrics, current_metrics, pr_number=None):
 > *Audited automatically via **VERDE-Cloud Engine** • Certified for SEBI BRSR Core Principal 6 & Green Software Foundation Standards.*
 """
     return md
+
+
+_INSTANCE_RE = re.compile(
+    r'(?:instance_type|machine_type|vm_size|node_type)\s*[:=]\s*["\']?([A-Za-z0-9_.-]+)["\']?'
+)
+
+
+def _lookup_hourly_rate(instance_type: str) -> float:
+    for provider_catalog in CLOUD_PRICING_CATALOG.values():
+        if instance_type in provider_catalog:
+            return float(provider_catalog[instance_type])
+    return 0.192
+
+
+def analyze_iac_cost_diff(baseline_text: str, pr_text: str) -> Dict[str, Any]:
+    """Parses IaC snippets (Terraform/K8s/Docker Compose) and computes monthly USD + CO2e delta."""
+    base_instances = _INSTANCE_RE.findall(baseline_text or "")
+    pr_instances = _INSTANCE_RE.findall(pr_text or "")
+
+    base_monthly = sum(_lookup_hourly_rate(inst) * 720.0 for inst in base_instances)
+    pr_monthly = sum(_lookup_hourly_rate(inst) * 720.0 for inst in pr_instances)
+    delta_monthly = round(pr_monthly - base_monthly, 2)
+
+    warnings: List[str] = []
+    if "gp2" in (pr_text or ""):
+        warnings.append("Legacy `gp2` EBS volume detected; switch to `gp3` for 20% storage savings.")
+    if "Owner" not in (pr_text or "") and "CostCenter" not in (pr_text or ""):
+        warnings.append("Missing `Owner` / `CostCenter` FinOps governance tag.")
+
+    # Approximate operational carbon delta (~0.18 kg CO2e per $1 compute spend)
+    carbon_delta_kg = round(delta_monthly * 0.18, 2)
+    return {
+        "baseline_instances": base_instances,
+        "pr_instances": pr_instances,
+        "baseline_monthly_usd": round(base_monthly, 2),
+        "pr_monthly_usd": round(pr_monthly, 2),
+        "delta_monthly_usd": delta_monthly,
+        "carbon_delta_kg": carbon_delta_kg,
+        "warnings": warnings,
+    }
+
+
+def generate_finops_pr_comment(baseline_text: str, pr_text: str, pr_number: Optional[int] = None) -> str:
+    """Generates a GitHub PR Markdown comment showing monthly cloud cost & FinOps guardrail checks."""
+    diff = analyze_iac_cost_diff(baseline_text, pr_text)
+    delta = diff["delta_monthly_usd"]
+    if delta > 50:
+        icon = "🔴"
+        headline = f"**Cost Increase Alert:** This PR adds **+${delta:,.2f}/month**."
+    elif delta < 0:
+        icon = "🟢"
+        headline = f"**FinOps Savings:** This PR saves **${abs(delta):,.2f}/month**."
+    else:
+        icon = "⚪"
+        headline = f"**Cost Neutral:** Monthly delta is **${delta:+,.2f}/month**."
+
+    warn_block = "\n".join(f"- ⚠️ {w}" for w in diff["warnings"]) if diff["warnings"] else "- ✅ All FinOps tagging & storage policies passed."
+    return f"""### {icon} AETHEL Shift-Left FinOps & Carbon PR Guardrail
+
+{headline}
+
+| Metric | Base Branch | This PR | Monthly Delta |
+| :--- | :--- | :--- | :--- |
+| **Compute Instances** | `{', '.join(diff['baseline_instances']) or 'none'}` | `{', '.join(diff['pr_instances']) or 'none'}` | — |
+| **Projected Cloud Spend** | `${diff['baseline_monthly_usd']:,.2f}/mo` | `${diff['pr_monthly_usd']:,.2f}/mo` | `${delta:+,.2f}/mo` |
+| **Scope 2 Carbon Delta** | — | — | `{diff['carbon_delta_kg']:+.2f} kg CO2e/mo` |
+
+**Policy Checks:**
+{warn_block}
+"""
+
 
 if __name__ == "__main__":
     # Test sample comparison

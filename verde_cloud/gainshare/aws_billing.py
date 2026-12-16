@@ -62,11 +62,13 @@ def reconcile_gainshare_statement(
     commission_rate: float = 0.20,
     estimated_reduction_pct: float = 35.0,
     billing_source: str = "CLIENT_BILL_INPUT",
+    mode: str = "ai",
+    non_ai_verified_savings_usd: float = 0.0,
 ) -> Dict[str, Any]:
     """
     Reconcile actual monthly cloud/API bill against AETHEL's counterfactual baseline
-    (derived from A/B ledger unit savings or verified reduction factor) to produce an
-    auditable Gain-Share invoice breakdown.
+    (derived from A/B ledger unit savings in AI mode, or verified infrastructure
+    savings in Non-AI mode) to produce an auditable Gain-Share invoice breakdown.
     """
     if actual_bill_usd < 0:
         raise ValueError("actual_bill_usd must be non-negative.")
@@ -75,24 +77,34 @@ def reconcile_gainshare_statement(
     opt_reqs = max(0, int(ab_ledger.get("aethel_optimized_95pct", 0)))
     cost_saved_per_1m = float(ab_ledger.get("cumulative_cost_saved_per_1m_usd", 0.0))
 
-    if opt_reqs > 0 and cost_saved_per_1m > 0:
-        avg_saved_per_1m = cost_saved_per_1m / opt_reqs
-        # Baseline 70B rate card ($1.80/1M) -> derived empirical reduction fraction
-        empirical_pct = min(85.0, max(5.0, (avg_saved_per_1m / 1.80) * 100.0))
-        effective_reduction_pct = round(empirical_pct, 1)
-        methodology = "AB_LEDGER_EMPIRICAL_COHORT"
+    if mode == "non_ai":
+        verified_savings_usd = round(max(0.0, non_ai_verified_savings_usd), 2)
+        baseline_inferred_usd = round(actual_bill_usd + verified_savings_usd, 2)
+        effective_reduction_pct = round(
+            (verified_savings_usd / max(0.01, baseline_inferred_usd)) * 100.0, 1
+        )
+        methodology = "NON_AI_INFRA_AUTOSLEEP_RIGHTSIZE_ARCHIVE"
     else:
-        effective_reduction_pct = round(min(85.0, max(5.0, estimated_reduction_pct)), 1)
-        methodology = "BASELINE_BENCHMARK_FACTOR"
+        if opt_reqs > 0 and cost_saved_per_1m > 0:
+            avg_saved_per_1m = cost_saved_per_1m / opt_reqs
+            # Baseline 70B rate card ($1.80/1M) -> derived empirical reduction fraction
+            empirical_pct = min(85.0, max(5.0, (avg_saved_per_1m / 1.80) * 100.0))
+            effective_reduction_pct = round(empirical_pct, 1)
+            methodology = "AB_LEDGER_EMPIRICAL_COHORT"
+        else:
+            effective_reduction_pct = round(min(85.0, max(5.0, estimated_reduction_pct)), 1)
+            methodology = "BASELINE_BENCHMARK_FACTOR"
 
-    kept_fraction = max(0.05, 1.0 - (effective_reduction_pct / 100.0))
-    baseline_inferred_usd = round(actual_bill_usd / kept_fraction, 2)
-    verified_savings_usd = round(max(0.0, baseline_inferred_usd - actual_bill_usd), 2)
+        kept_fraction = max(0.05, 1.0 - (effective_reduction_pct / 100.0))
+        baseline_inferred_usd = round(actual_bill_usd / kept_fraction, 2)
+        verified_savings_usd = round(max(0.0, baseline_inferred_usd - actual_bill_usd), 2)
+
     aethel_fee_usd = round(verified_savings_usd * commission_rate, 2)
     client_net_savings_usd = round(verified_savings_usd - aethel_fee_usd, 2)
 
     return {
         "success": True,
+        "mode": mode,
         "tenant_id": tenant_id,
         "billing_source": billing_source,
         "methodology": methodology,

@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { Navbar, TabType } from './components/Navbar';
 import { SidebarDock } from './components/SidebarDock';
 import { VideoBackground } from './components/VideoBackground';
+import { EnterpriseFinOpsPanel } from './components/EnterpriseFinOpsPanel';
 import { ExecutiveShowcasePage } from './components/pages/ExecutiveShowcasePage';
 import { LiveEngineCockpitPage } from './components/pages/LiveEngineCockpitPage';
 import { OverviewPage } from './components/pages/OverviewPage';
@@ -13,13 +14,14 @@ import { GovernancePage } from './components/pages/GovernancePage';
 import { GainSharePage } from './components/pages/GainSharePage';
 import { SandboxPage } from './components/pages/SandboxPage';
 import { MarketplacePage } from './components/pages/MarketplacePage';
-import { checkBackendHealth } from './services/api';
+import { checkBackendHealth, WorkloadMode } from './services/api';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('showcase');
   const [selectedCluster, setSelectedCluster] = useState<string>('mumbai');
   const [surgeActive, setSurgeActive] = useState<boolean>(false);
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
+  const [workloadMode, setWorkloadMode] = useState<WorkloadMode>('ai');
 
   useEffect(() => {
     checkBackendHealth().then(setBackendOnline);
@@ -58,6 +60,8 @@ export default function App() {
           setSelectedCluster={setSelectedCluster}
           onTriggerAudit={triggerAuditConfetti}
           backendOnline={backendOnline}
+          workloadMode={workloadMode}
+          setWorkloadMode={setWorkloadMode}
         />
 
         {/* DYNAMIC ACTIVE MODULE VIEWPORT (Single-Page App Flow) */}
@@ -67,10 +71,14 @@ export default function App() {
           )}
 
           {activeTab === 'cockpit' && (
-            <LiveEngineCockpitPage
-              onNavigatePrev={() => setActiveTab('showcase')}
-              onNavigateNext={() => setActiveTab('gainshare')}
-            />
+            workloadMode === 'enterprise' ? (
+              <EnterpriseFinOpsPanel onNavigateNext={() => setActiveTab('gainshare')} />
+            ) : (
+              <LiveEngineCockpitPage
+                onNavigatePrev={() => setActiveTab('showcase')}
+                onNavigateNext={() => setActiveTab('gainshare')}
+              />
+            )
           )}
 
           {activeTab === 'gainshare' && (
@@ -78,6 +86,7 @@ export default function App() {
               onNavigatePrev={() => setActiveTab('cockpit')}
               onNavigateNext={() => setActiveTab('overview')}
               onRestart={() => setActiveTab('showcase')}
+              workloadMode={workloadMode}
             />
           )}
 

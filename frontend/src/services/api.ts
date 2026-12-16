@@ -1322,3 +1322,144 @@ export async function fetchClustersTelemetry(): Promise<Record<string, ClusterNo
     mumbai: { name: 'AWS ap-south-1 (Mumbai)', grid_intensity: '716 gCO2e/kWh', active_nodes: 64, avg_pue: 1.28, energy_draw_kw: 28.4, carbon_rate_kg_hr: 20.33, waste_cut_pct: 38.4, status: 'optimal' }
   };
 }
+
+export type WorkloadMode = 'ai' | 'enterprise';
+
+export interface EnterpriseIdleEnv {
+  env_id: string;
+  cloud: string;
+  instance_type: string;
+  instances_count: number;
+  hourly_cost_usd: number;
+  status: 'AWAKE' | 'IDLE_COUNTDOWN' | 'SLEEPING';
+  active_users: string[];
+  idle_minutes: number;
+  idle_timeout_min: number;
+  hours_slept_month: number;
+  monthly_saved_usd: number;
+}
+
+export interface EnterpriseRightSizeRec {
+  service_name: string;
+  cloud: string;
+  current_instance: string;
+  recommended_instance: string;
+  node_count: number;
+  cpu_p95_pct: number;
+  ram_p95_pct: number;
+  db_conn_pct: number;
+  current_monthly_usd: number;
+  target_monthly_usd: number;
+  monthly_savings_usd: number;
+  status: string;
+}
+
+export interface EnterpriseStorageVol {
+  volume_id: string;
+  name: string;
+  size_gb: number;
+  volume_type: string;
+  unattached_days: number;
+  owner: string;
+  status: 'QUARANTINE_ELIGIBLE' | 'PROTECTED' | 'COOLING_OFF' | 'ARCHIVED_TO_SNAPSHOT';
+  snapshot_id: string | null;
+  monthly_cost_usd: number;
+  projected_savings_usd: number;
+}
+
+export interface EnterpriseOverview {
+  success: boolean;
+  mode: string;
+  auto_sleep: {
+    environments: EnterpriseIdleEnv[];
+    total_monthly_saved_usd: number;
+  };
+  rightsizing: {
+    recommendations: EnterpriseRightSizeRec[];
+    total_monthly_savings_usd: number;
+  };
+  storage_quarantine: {
+    cooling_off_days: number;
+    snapshot_retention_days: number;
+    volumes: EnterpriseStorageVol[];
+    eligible_monthly_savings_usd: number;
+    realized_monthly_savings_usd: number;
+  };
+  total_monthly_opportunity_usd: number;
+}
+
+export async function fetchEnterpriseOverview(): Promise<EnterpriseOverview> {
+  try {
+    const res = await fetch(`${API_BASE}/api/enterprise/overview`, { signal: AbortSignal.timeout(3000) });
+    if (res.ok) return await res.json();
+  } catch {}
+  return {
+    success: true,
+    mode: 'enterprise_non_ai',
+    auto_sleep: {
+      environments: [
+        { env_id: 'staging-checkout-api', cloud: 'AWS', instance_type: 'c5.xlarge', instances_count: 4, hourly_cost_usd: 0.68, status: 'SLEEPING', active_users: [], idle_minutes: 62, idle_timeout_min: 45, hours_slept_month: 438, monthly_saved_usd: 297.84 },
+        { env_id: 'dev-payments-worker', cloud: 'AWS', instance_type: 'm5.xlarge', instances_count: 3, hourly_cost_usd: 0.576, status: 'AWAKE', active_users: ['alice@acme.io', 'rahul@acme.io'], idle_minutes: 0, idle_timeout_min: 45, hours_slept_month: 392, monthly_saved_usd: 225.79 },
+        { env_id: 'qa-portal-preview', cloud: 'AZURE', instance_type: 'Standard_D4s_v5', instances_count: 2, hourly_cost_usd: 0.384, status: 'IDLE_COUNTDOWN', active_users: [], idle_minutes: 32, idle_timeout_min: 45, hours_slept_month: 410, monthly_saved_usd: 157.44 },
+      ],
+      total_monthly_saved_usd: 681.07,
+    },
+    rightsizing: {
+      recommendations: [
+        { service_name: 'core-orders-api', cloud: 'AWS', current_instance: 'c5.4xlarge', recommended_instance: 'c5.xlarge', node_count: 6, cpu_p95_pct: 14.2, ram_p95_pct: 19.8, db_conn_pct: 22.0, current_monthly_usd: 2937.6, target_monthly_usd: 734.4, monthly_savings_usd: 2203.2, status: 'DOWNSIZE_RECOMMENDED' },
+        { service_name: 'billing-ledger-db', cloud: 'AWS', current_instance: 'db.m6i.xlarge', recommended_instance: 'db.r6g.large', node_count: 2, cpu_p95_pct: 16.5, ram_p95_pct: 24.0, db_conn_pct: 18.5, current_monthly_usd: 512.64, target_monthly_usd: 374.4, monthly_savings_usd: 138.24, status: 'DOWNSIZE_RECOMMENDED' },
+        { service_name: 'customer-portal-web', cloud: 'AZURE', current_instance: 'Standard_D8s_v5', recommended_instance: 'Standard_D4s_v5', node_count: 4, cpu_p95_pct: 12.0, ram_p95_pct: 17.4, db_conn_pct: 15.0, current_monthly_usd: 1105.92, target_monthly_usd: 552.96, monthly_savings_usd: 552.96, status: 'DOWNSIZE_RECOMMENDED' },
+      ],
+      total_monthly_savings_usd: 2894.4,
+    },
+    storage_quarantine: {
+      cooling_off_days: 14,
+      snapshot_retention_days: 45,
+      volumes: [
+        { volume_id: 'vol-0a91f3e21b8c01', name: 'legacy-checkout-db-replica', size_gb: 500, volume_type: 'gp2', unattached_days: 34, owner: 'payments-team', status: 'QUARANTINE_ELIGIBLE', snapshot_id: null, monthly_cost_usd: 50, projected_savings_usd: 38.75 },
+        { volume_id: 'vol-0b72d9c44a1102', name: 'analytics-etl-scratch', size_gb: 1200, volume_type: 'gp3', unattached_days: 22, owner: 'data-platform', status: 'QUARANTINE_ELIGIBLE', snapshot_id: null, monthly_cost_usd: 96, projected_savings_usd: 69.0 },
+        { volume_id: 'vol-0c33e1a99f2203', name: 'audit-compliance-vault', size_gb: 800, volume_type: 'gp3', unattached_days: 60, owner: 'security-ops', status: 'PROTECTED', snapshot_id: null, monthly_cost_usd: 64, projected_savings_usd: 0 },
+        { volume_id: 'vol-0d44a8b12c3304', name: 'qa-migration-temp', size_gb: 300, volume_type: 'gp2', unattached_days: 5, owner: 'qa-team', status: 'COOLING_OFF', snapshot_id: null, monthly_cost_usd: 30, projected_savings_usd: 0 },
+      ],
+      eligible_monthly_savings_usd: 107.75,
+      realized_monthly_savings_usd: 0,
+    },
+    total_monthly_opportunity_usd: 3683.22,
+  };
+}
+
+export async function wakeEnterpriseEnv(env_id: string): Promise<any> {
+  try {
+    const res = await fetch(`${API_BASE}/api/enterprise/idle/activity`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ env_id, user_id: 'engineer@acme.io' }),
+    });
+    if (res.ok) return await res.json();
+  } catch {}
+  return { success: true, woke_on_demand: true };
+}
+
+export async function keepEnterpriseEnvAwake(env_id: string, hours: number = 2): Promise<any> {
+  try {
+    const res = await fetch(`${API_BASE}/api/enterprise/idle/keep-awake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ env_id, hours }),
+    });
+    if (res.ok) return await res.json();
+  } catch {}
+  return { success: true };
+}
+
+export async function archiveEnterpriseVolume(volume_id: string): Promise<any> {
+  try {
+    const res = await fetch(`${API_BASE}/api/enterprise/storage/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ volume_id }),
+    });
+    if (res.ok) return await res.json();
+  } catch {}
+  return { success: true, snapshot_id: `snap-aethel-${Date.now()}` };
+}
