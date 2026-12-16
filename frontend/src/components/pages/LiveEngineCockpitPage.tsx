@@ -198,10 +198,10 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
           </div>
           <div>
             <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, color: '#DAF1DE' }}>
-              Live Silicon & Compute Intelligence
+              Live AI &amp; Server Savings Test
             </h1>
             <p style={{ fontSize: 13, margin: '2px 0 0 0', color: 'var(--c-sage)' }}>
-              Real PyTorch quantization, fleet auto-sleep, speculative decoding, and cluster trace replay.
+              Shrinks AI memory usage by up to 75% without losing accuracy, pauses idle servers, and replays real cloud traffic.
             </p>
           </div>
         </div>
@@ -256,7 +256,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
           }}
         >
           <Zap size={16} />
-          <span>1. Adaptive Precision & Accuracy Gate</span>
+          <span>1. Shrink AI Memory (Safe Quality Check)</span>
         </button>
 
         <button

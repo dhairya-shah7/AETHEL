@@ -171,28 +171,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             {(workloadMode === 'enterprise'
               ? [
                   {
-                    capability: 'Dev & Staging Smart Auto-Sleep',
-                    advantage: 'Cuts 40–65% off non-prod compute without blocking night/global teams',
-                    legacy_tools: 'Rigid cron scripts or AWS Instance Scheduler that shut off servers mid-work.',
-                    aethel_autonomous: 'Activity-based idle leases + Wake-on-Demand proxy + 2h keep-awake overrides.',
+                    capability: 'Turn Off Empty Test Servers (Auto-Sleep)',
+                    advantage: 'Cuts 40–65% off testing server bills without interrupting late-night work',
+                    legacy_tools: 'Simple timers that shut off servers while engineers are still working.',
+                    aethel_autonomous: 'Sleeps only when 0 people are active, and wakes up automatically on the first click.',
                   },
                   {
-                    capability: 'P95 CPU, RAM & DB Right-Sizing',
-                    advantage: '20–35% lower monthly VM & RDS bills with zero latency regression',
-                    legacy_tools: 'Kubecost / CloudWatch dashboards that only alert without exact swap targets.',
-                    aethel_autonomous: 'Rolling P95 peak analysis outputs exact instance swaps & monthly USD delta.',
+                    capability: 'Shrink Oversized Servers (Right-Sizing)',
+                    advantage: '20–35% lower monthly server & database bills with zero slowdown',
+                    legacy_tools: 'Monitoring charts that show "CPU is low" without telling you what to switch to.',
+                    aethel_autonomous: 'Checks busy-hour peaks and gives the exact smaller server name & dollars saved.',
                   },
                   {
-                    capability: 'Safe Storage Quarantine (Snapshot-Before-Delete)',
-                    advantage: '70–85% savings on orphaned disks with zero data-loss risk',
-                    legacy_tools: 'Manual EBS cleanup or risky scripts that delete attached/audit volumes.',
-                    aethel_autonomous: '14–30d cooling-off + DeleteLock tag checks + compressed S3 safety snapshot first.',
+                    capability: 'Clean Up Old Unused Disks Safely',
+                    advantage: '70–85% savings on forgotten storage with zero risk of losing files',
+                    legacy_tools: 'Risky cleanup scripts or paying forever for old disks nobody remembers.',
+                    aethel_autonomous: 'Waits 14–30 days, skips Production/Locked disks, and saves a backup before archiving.',
                   },
                   {
-                    capability: 'Shift-Left GitHub PR Cost Guardrail',
-                    advantage: 'Stops oversized servers & legacy gp2 volumes before merge',
-                    legacy_tools: 'Separate Infracost + custom OPA/tagging pipelines to maintain.',
-                    aethel_autonomous: 'Built-in GitHub Action posts monthly USD & Scope 2 CO2e diff on every PR.',
+                    capability: 'Catch Expensive Changes Before Launch',
+                    advantage: 'Stops oversized server setups before they go live and inflate the bill',
+                    legacy_tools: 'Finding out about a $2,000 mistake only when the monthly cloud bill arrives.',
+                    aethel_autonomous: 'Posts a clear monthly cost warning right inside GitHub before code is merged.',
                   },
                 ]
               : matrix.comparison_pillars

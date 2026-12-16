@@ -184,17 +184,17 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2, color: '#bbf451' }}>
-            ENTERPRISE CLOUD MODE (NON-AI)
+            EVERYDAY CLOUD SAVINGS (NO AI REQUIRED)
           </span>
           <h2 style={{ fontSize: 'clamp(22px, 4vw, 30px)', fontWeight: 800, color: '#FFFFFF', marginTop: 4 }}>
-            Autonomous Non-AI FinOps &amp; GreenOps
+            Save Money on Normal Cloud Servers
           </h2>
           <p style={{ fontSize: 13, color: 'var(--c-sage)', marginTop: 6 }}>
-            Activity-based Auto-Sleep for dev/staging, P95 CPU/RAM Right-Sizing, Snapshot-Before-Delete storage quarantine, and GitHub PR cost guardrails.
+            Turns off empty test servers at night, shrinks oversized servers, safely backs up old disks, and catches expensive code changes before launch.
           </p>
         </div>
         <div className="liquid-card" style={{ padding: '12px 18px', borderColor: 'rgba(187, 244, 81, 0.4)' }}>
-          <div style={{ fontSize: 11, color: 'var(--c-sage)', fontWeight: 700 }}>TOTAL MONTHLY SAVINGS OPPORTUNITY</div>
+          <div style={{ fontSize: 11, color: 'var(--c-sage)', fontWeight: 700 }}>ESTIMATED MONTHLY SAVINGS</div>
           <div style={{ fontSize: 24, fontWeight: 900, color: '#bbf451' }}>
             ${data.total_monthly_opportunity_usd.toLocaleString('en-US', { minimumFractionDigits: 2 })}/mo
           </div>
@@ -217,10 +217,10 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
 
       {/* 1. Smart Auto-Sleep */}
       <div className="liquid-card" style={{ padding: 22 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Moon size={18} color="#bbf451" />
-            <h3 style={{ fontSize: 16, fontWeight: 800, color: '#FFFFFF' }}>1. Smart Auto-Sleep (Dev &amp; Staging)</h3>
+            <h3 style={{ fontSize: 16, fontWeight: 800, color: '#FFFFFF' }}>1. Turn Off Empty Test Servers (Auto-Sleep)</h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button
@@ -236,13 +236,16 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
                 cursor: 'pointer',
               }}
             >
-              Simulate +15m Idle
+              Test +15m Idle
             </button>
             <span style={{ fontSize: 12, fontWeight: 700, color: '#bbf451' }}>
               Saved: ${data.auto_sleep.total_monthly_saved_usd.toFixed(2)}/mo
             </span>
           </div>
         </div>
+        <p style={{ fontSize: 12, color: 'var(--c-sage)', margin: '0 0 12px 0' }}>
+          Only sleeps when nobody is using it. Wakes up automatically if someone works late or on weekends.
+        </p>
         <form onSubmit={handleRegisterEnv} style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
           <input
             value={newEnvId}
@@ -337,30 +340,33 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
 
       {/* 2. CPU & RAM Right-Sizing */}
       <div className="liquid-card" style={{ padding: 22 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Cpu size={18} color="#bbf451" />
-            <h3 style={{ fontSize: 16, fontWeight: 800, color: '#FFFFFF' }}>2. CPU &amp; RAM Right-Sizing (P95 Rolling Window)</h3>
+            <h3 style={{ fontSize: 16, fontWeight: 800, color: '#FFFFFF' }}>2. Shrink Oversized Servers (Right-Sizing)</h3>
           </div>
           <span style={{ fontSize: 12, fontWeight: 700, color: '#bbf451' }}>
             Target Savings: ${data.rightsizing.total_monthly_savings_usd.toFixed(2)}/mo
           </span>
         </div>
+        <p style={{ fontSize: 12, color: 'var(--c-sage)', margin: '0 0 12px 0' }}>
+          Checks busy-hour usage over 7–14 days. If a big server is mostly empty, it suggests the exact cheaper size.
+        </p>
         <form onSubmit={handleAnalyzeRightSize} style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input value={svcName} onChange={(e) => setSvcName(e.target.value)} placeholder="Service name" style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
+          <input value={svcName} onChange={(e) => setSvcName(e.target.value)} placeholder="App or service name" style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
           <select value={svcInstance} onChange={(e) => setSvcInstance(e.target.value)} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: '#051f20', color: '#fff', fontSize: 12 }}>
-            <option value="c5.4xlarge">c5.4xlarge</option>
-            <option value="m5.xlarge">m5.xlarge</option>
-            <option value="db.m6i.xlarge">db.m6i.xlarge</option>
+            <option value="c5.4xlarge">c5.4xlarge (Large)</option>
+            <option value="m5.xlarge">m5.xlarge (Medium)</option>
+            <option value="db.m6i.xlarge">db.m6i.xlarge (Database)</option>
           </select>
-          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>CPU P95%
+          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>Busy CPU %
             <input type="number" min={1} max={100} value={svcCpu} onChange={(e) => setSvcCpu(Number(e.target.value))} style={{ width: 52, marginLeft: 6, padding: '4px 6px', borderRadius: 6, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
           </label>
-          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>RAM P95%
+          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>Busy RAM %
             <input type="number" min={1} max={100} value={svcRam} onChange={(e) => setSvcRam(Number(e.target.value))} style={{ width: 52, marginLeft: 6, padding: '4px 6px', borderRadius: 6, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
           </label>
           <button type="submit" style={{ padding: '6px 12px', borderRadius: 8, border: 'none', background: '#bbf451', color: '#051f20', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>
-            Analyze Service
+            Check Server
           </button>
         </form>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
@@ -391,17 +397,20 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
 
       {/* 3. Safe Storage Quarantine */}
       <div className="liquid-card" style={{ padding: 22 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <HardDrive size={18} color="#bbf451" />
             <h3 style={{ fontSize: 16, fontWeight: 800, color: '#FFFFFF' }}>
-              3. Safe Storage Quarantine (Snapshot-Before-Delete)
+              3. Clean Up Old Unused Disks Safely
             </h3>
           </div>
           <span style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-            {data.storage_quarantine.cooling_off_days}d cooling-off • {data.storage_quarantine.snapshot_retention_days}d snapshot retention
+            Waits {data.storage_quarantine.cooling_off_days} days • Keeps backup {data.storage_quarantine.snapshot_retention_days} days
           </span>
         </div>
+        <p style={{ fontSize: 12, color: 'var(--c-sage)', margin: '0 0 12px 0' }}>
+          Never deletes blindly. Skips protected/production disks, notifies the owner, and saves a compressed backup first.
+        </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
           {data.storage_quarantine.volumes.map((vol) => (
             <div key={vol.volume_id} style={{
@@ -461,9 +470,9 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <GitPullRequest size={20} color="#bbf451" />
             <div>
-              <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: 14 }}>4. Shift-Left GitHub PR Cost Guardrail</div>
+              <div style={{ fontWeight: 800, color: '#FFFFFF', fontSize: 14 }}>4. Catch Expensive Mistakes Before Launch (GitHub Check)</div>
               <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
-                Test any Terraform/YAML PR snippet live (also runs via <code>.github/workflows/aethel-finops.yml</code>).
+                Automatically checks code updates on GitHub and warns your team if a new server will spike the monthly bill.
               </div>
             </div>
           </div>
