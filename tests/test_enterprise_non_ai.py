@@ -87,10 +87,18 @@ def test_idle_sleep_and_rightsizing_engine():
 
 def test_pr_cost_guardrail_diff():
     base = 'resource "aws_instance" "web" { instance_type = "c5.xlarge" }'
-    pr = 'resource "aws_instance" "web" { instance_type = "c5.4xlarge" }\nvolume_type = "gp2"'
+    pr = '''
+    resource "aws_instance" "web" { instance_type = "c5.4xlarge" }
+    volume_type = "gp2"
+    replicas: 20
+    multi_az = true
+    Environment = "staging"
+    resource "aws_nat_gateway" "gw" {}
+    resource "aws_s3_bucket" "logs" {}
+    '''
     diff = analyze_iac_cost_diff(base, pr)
     assert diff["delta_monthly_usd"] > 0
-    assert len(diff["warnings"]) >= 1
+    assert len(diff["warnings"]) == 7
     md = generate_finops_pr_comment(base, pr, pr_number=99)
     assert "AETHEL Shift-Left FinOps" in md
 

@@ -57,6 +57,9 @@ def generate_markdown_badge(baseline_metrics, current_metrics, pr_number=None):
 _INSTANCE_RE = re.compile(
     r'(?:instance_type|machine_type|vm_size|node_type)\s*[:=]\s*["\']?([A-Za-z0-9_.-]+)["\']?'
 )
+_REPLICAS_RE = re.compile(r'replicas\s*[:=]\s*(\d+)')
+_DB_STORAGE_RE = re.compile(r'allocated_storage\s*[:=]\s*(\d+)')
+_NON_PROD_ENV_RE = re.compile(r'(?:Environment|env)\s*[:=]\s*["\']?(dev|staging|qa|test)["\']?', re.IGNORECASE)
 
 
 def _lookup_hourly_rate(instance_type: str) -> float:
@@ -67,19 +70,57 @@ def _lookup_hourly_rate(instance_type: str) -> float:
 
 
 def analyze_iac_cost_diff(baseline_text: str, pr_text: str) -> Dict[str, Any]:
-    """Parses IaC snippets (Terraform/K8s/Docker Compose) and computes monthly USD + CO2e delta."""
+    """Parses IaC snippets (Terraform/K8s/Docker Compose) and computes monthly USD + CO2e delta + FinOps checks."""
     base_instances = _INSTANCE_RE.findall(baseline_text or "")
     pr_instances = _INSTANCE_RE.findall(pr_text or "")
+    text = pr_text or ""
 
     base_monthly = sum(_lookup_hourly_rate(inst) * 720.0 for inst in base_instances)
     pr_monthly = sum(_lookup_hourly_rate(inst) * 720.0 for inst in pr_instances)
     delta_monthly = round(pr_monthly - base_monthly, 2)
 
     warnings: List[str] = []
-    if "gp2" in (pr_text or ""):
-        warnings.append("Legacy `gp2` EBS volume detected; switch to `gp3` for 20% storage savings.")
-    if "Owner" not in (pr_text or "") and "CostCenter" not in (pr_text or ""):
-        warnings.append("Missing `Owner` / `CostCenter` FinOps governance tag.")
+    if "gp2" in text:
+        warnings.append("Old storage type (gp2) used — switch to gp3 to save 20% on disk cost.")
+    if "Owner" not in text and "CostCenter" not in text:
+        warnings.append("No owner tagged on this server — add an Owner tag so finance knows who owns it.")
+
+    # 1. Huge hardcoded Kubernetes replicas
+    for rep_str in _REPLICAS_RE.findall(text):
+        reps = int(rep_str)
+        if reps > 3 and "HorizontalPodAutoscaler" not in text:
+            warnings.append(
+                f"High replica count (replicas: {reps}) without autoscaling — start with 2–3 copies to avoid paying for idle pods."
+            )
+            break
+
+    # 2. Expensive database settings (Multi-AZ or >= 1 TB storage)
+    if re.search(r'multi_az\s*=\s*true', text, re.IGNORECASE) or any(
+        int(gb) >= 1000 for gb in _DB_STORAGE_RE.findall(text)
+    ):
+        warnings.append(
+            "Expensive database setting (Multi-AZ or 1TB+ disk) — verify this is needed for production (Multi-AZ doubles DB cost)."
+        )
+
+    # 3. Missing Auto-Sleep tag on dev/staging/qa servers
+    if _NON_PROD_ENV_RE.search(text) and "AutoSleep" not in text:
+        warnings.append(
+            "Test/staging server is missing an AutoSleep = true tag — add it so AETHEL turns it off at night."
+        )
+
+    # 4. Duplicate NAT Gateways / Load Balancers
+    if any(tok in text for tok in ("aws_nat_gateway", "aws_lb", "aws_alb", "LoadBalancer")):
+        warnings.append(
+            "New NAT Gateway or Load Balancer added (~$32–$45/mo fixed cost each) — reuse an existing shared one if possible."
+        )
+
+    # 5. No storage lifecycle / log retention
+    if ("aws_s3_bucket" in text and "lifecycle" not in text and "expiration" not in text) or (
+        "aws_cloudwatch_log_group" in text and "retention_in_days" not in text
+    ):
+        warnings.append(
+            "Storage or logs set to keep forever (no expiry rule) — add a 30–90 day retention rule to prevent endless bill growth."
+        )
 
     # Approximate operational carbon delta (~0.18 kg CO2e per $1 compute spend)
     carbon_delta_kg = round(delta_monthly * 0.18, 2)
@@ -100,26 +141,26 @@ def generate_finops_pr_comment(baseline_text: str, pr_text: str, pr_number: Opti
     delta = diff["delta_monthly_usd"]
     if delta > 50:
         icon = "🔴"
-        headline = f"**Cost Increase Alert:** This PR adds **+${delta:,.2f}/month**."
+        headline = f"**Cost Warning:** Monthly bill will jump by **+${delta:,.2f}/mo**."
     elif delta < 0:
         icon = "🟢"
-        headline = f"**FinOps Savings:** This PR saves **${abs(delta):,.2f}/month**."
+        headline = f"**Money Saved:** This change saves **${abs(delta):,.2f}/mo**."
     else:
         icon = "⚪"
-        headline = f"**Cost Neutral:** Monthly delta is **${delta:+,.2f}/month**."
+        headline = f"**No Cost Change:** Monthly delta is **${delta:+,.2f}/mo**."
 
-    warn_block = "\n".join(f"- ⚠️ {w}" for w in diff["warnings"]) if diff["warnings"] else "- ✅ All FinOps tagging & storage policies passed."
+    warn_block = "\n".join(f"- ⚠️ {w}" for w in diff["warnings"]) if diff["warnings"] else "- ✅ All cost & ownership checks passed."
     return f"""### {icon} AETHEL Shift-Left FinOps & Carbon PR Guardrail
 
 {headline}
 
-| Metric | Base Branch | This PR | Monthly Delta |
+| Metric | Before (Base) | After (This PR) | Monthly Change |
 | :--- | :--- | :--- | :--- |
-| **Compute Instances** | `{', '.join(diff['baseline_instances']) or 'none'}` | `{', '.join(diff['pr_instances']) or 'none'}` | — |
-| **Projected Cloud Spend** | `${diff['baseline_monthly_usd']:,.2f}/mo` | `${diff['pr_monthly_usd']:,.2f}/mo` | `${delta:+,.2f}/mo` |
-| **Scope 2 Carbon Delta** | — | — | `{diff['carbon_delta_kg']:+.2f} kg CO2e/mo` |
+| **Server Size** | `{', '.join(diff['baseline_instances']) or 'none'}` | `{', '.join(diff['pr_instances']) or 'none'}` | — |
+| **Monthly Cloud Bill** | `${diff['baseline_monthly_usd']:,.2f}/mo` | `${diff['pr_monthly_usd']:,.2f}/mo` | `${delta:+,.2f}/mo` |
+| **Extra Carbon** | — | — | `{diff['carbon_delta_kg']:+.2f} kg CO2/mo` |
 
-**Policy Checks:**
+**Checks:**
 {warn_block}
 """
 

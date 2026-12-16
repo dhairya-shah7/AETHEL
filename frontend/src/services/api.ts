@@ -1588,6 +1588,24 @@ export async function runEnterprisePrAudit(baseline_text: string, pr_text: strin
   const warnings: string[] = [];
   if (pr_text.includes('gp2')) warnings.push('Old storage type (gp2) used — switch to gp3 to save 20% on disk cost.');
   if (!pr_text.includes('Owner') && !pr_text.includes('CostCenter')) warnings.push('No owner tagged on this server — add an Owner tag so finance knows who owns it.');
+  const repMatch = pr_text.match(/replicas\s*[:=]\s*(\d+)/);
+  if (repMatch && Number(repMatch[1]) > 3 && !pr_text.includes('HorizontalPodAutoscaler')) {
+    warnings.push(`High replica count (replicas: ${repMatch[1]}) without autoscaling — start with 2–3 copies to avoid paying for idle pods.`);
+  }
+  const dbMatch = pr_text.match(/allocated_storage\s*[:=]\s*(\d+)/);
+  if (/multi_az\s*=\s*true/i.test(pr_text) || (dbMatch && Number(dbMatch[1]) >= 1000)) {
+    warnings.push('Expensive database setting (Multi-AZ or 1TB+ disk) — verify this is needed for production (Multi-AZ doubles DB cost).');
+  }
+  if (/(?:Environment|env)\s*[:=]\s*["']?(?:dev|staging|qa|test)["']?/i.test(pr_text) && !pr_text.includes('AutoSleep')) {
+    warnings.push('Test/staging server is missing an AutoSleep = true tag — add it so AETHEL turns it off at night.');
+  }
+  if (['aws_nat_gateway', 'aws_lb', 'aws_alb', 'LoadBalancer'].some((t) => pr_text.includes(t))) {
+    warnings.push('New NAT Gateway or Load Balancer added (~$32–$45/mo fixed cost each) — reuse an existing shared one if possible.');
+  }
+  if ((pr_text.includes('aws_s3_bucket') && !pr_text.includes('lifecycle') && !pr_text.includes('expiration')) ||
+      (pr_text.includes('aws_cloudwatch_log_group') && !pr_text.includes('retention_in_days'))) {
+    warnings.push('Storage or logs set to keep forever (no expiry rule) — add a 30–90 day retention rule to prevent endless bill growth.');
+  }
   const icon = delta > 50 ? '🔴 Cost Warning' : delta < 0 ? '🟢 Money Saved' : '⚪ No Cost Change';
   return {
     success: true,
