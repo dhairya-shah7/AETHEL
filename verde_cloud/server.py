@@ -33,7 +33,6 @@ from verde_cloud.gainshare.aws_billing import (
     reconcile_gainshare_statement,
     validate_iam_role_arn,
 )
-from verde_cloud.compliance.brsr_reporter import SebiBrsrAuditReporter
 from verde_cloud.thermal.co_scheduler import CoScheduler
 from verde_cloud.thermal.enterprise_optimizer import IdleSleepManager, RightSizingEngine
 from verde_cloud.engine.real_optimizer import RealHardwareOptimizer
@@ -94,13 +93,6 @@ class GainShareRequest(BaseModel):
     baseline_hours_per_month: float = Field(default=720.0, ge=1.0)
     optimization_reduction_pct: float = Field(default=36.0, ge=5.0, le=95.0)
     commission_rate: float = Field(default=0.20, ge=0.05, le=0.40)
-
-class BrsrRequest(BaseModel):
-    enterprise_name: str = "Acme Technologies India Ltd"
-    fiscal_year: str = "FY 2026-27"
-    total_kwh_consumed: float = Field(default=850000.0, ge=100.0)
-    total_kwh_saved: float = Field(default=310000.0, ge=0.0)
-    turnover_inr_crores: float = Field(default=180.0, ge=0.1)
 
 class PrBadgeRequest(BaseModel):
     baseline_duration_sec: float = 12.5
@@ -333,17 +325,6 @@ def calculate_gainshare(req: GainShareRequest):
     report["commission_rate_pct"] = req.commission_rate * 100
     report["invoice_summary"] = engine.generate_invoice_summary(report)
     return report
-
-@app.post("/api/compliance/brsr")
-def generate_brsr(req: BrsrRequest):
-    reporter = SebiBrsrAuditReporter(enterprise_name=req.enterprise_name, fiscal_year=req.fiscal_year)
-    data = reporter.generate_principal_6_report(
-        total_kwh_consumed=req.total_kwh_consumed,
-        total_kwh_saved=req.total_kwh_saved,
-        turnover_inr_crores=req.turnover_inr_crores
-    )
-    data["markdown_report"] = reporter.render_markdown(data)
-    return data
 
 @app.post("/api/action/badge")
 def generate_badge(req: PrBadgeRequest):

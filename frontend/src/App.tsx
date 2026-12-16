@@ -10,7 +10,6 @@ import { OverviewPage } from './components/pages/OverviewPage';
 import { ThermalOpsPage } from './components/pages/ThermalOpsPage';
 import { TelemetryPage } from './components/pages/TelemetryPage';
 import { BoaviztaPage } from './components/pages/BoaviztaPage';
-import { GovernancePage } from './components/pages/GovernancePage';
 import { GainSharePage } from './components/pages/GainSharePage';
 import { SandboxPage } from './components/pages/SandboxPage';
 import { MarketplacePage } from './components/pages/MarketplacePage';
@@ -105,8 +104,6 @@ export default function App() {
           {activeTab === 'telemetry' && <TelemetryPage />}
 
           {activeTab === 'boavizta' && <BoaviztaPage />}
-
-          {activeTab === 'governance' && <GovernancePage />}
 
           {activeTab === 'sandbox' && <SandboxPage />}
 

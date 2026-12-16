@@ -14,9 +14,7 @@ import {
   fetchAuditHistory,
   fetchLiveNodeTelemetry,
   fetchReplacementMatrix,
-  generateBrsrReport,
   AuditHistoryEvent,
-  BrsrResult,
   LiveNodeTelemetry,
   ReplacementMatrixResult,
   WorkloadMode
@@ -39,28 +37,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [matrix, setMatrix] = useState<ReplacementMatrixResult | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditHistoryEvent[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [esgCompany, setEsgCompany] = useState('Acme Technologies Ltd');
-  const [esgKwhUsed, setEsgKwhUsed] = useState(850000);
-  const [esgKwhSaved, setEsgKwhSaved] = useState(310000);
-  const [esgReport, setEsgReport] = useState<BrsrResult | null>(null);
-  const [esgLoading, setEsgLoading] = useState(false);
-
-  const handleGenerateEsg = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setEsgLoading(true);
-    try {
-      const res = await generateBrsrReport({
-        enterprise_name: esgCompany,
-        fiscal_year: 'FY 2026-27',
-        total_kwh_consumed: esgKwhUsed,
-        total_kwh_saved: esgKwhSaved,
-        turnover_inr_crores: 180,
-      });
-      setEsgReport(res);
-    } finally {
-      setEsgLoading(false);
-    }
-  };
 
   const loadDiagnostics = async () => {
     setRefreshing(true);
@@ -82,7 +58,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   useEffect(() => {
     loadDiagnostics();
-    handleGenerateEsg();
   }, []);
 
   return (
@@ -300,108 +275,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         )}
       </section>
 
-      {/* 4. ESG / CARBON COMPLIANCE REPORT */}
-      <section className="liquid-card" style={{ padding: 24 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
-          <div>
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#bbf451' }}>
-              ESG &amp; CARBON COMPLIANCE REPORT
-            </span>
-            <h2 style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF', margin: '4px 0 4px 0' }}>
-              Automatic Green Compliance Report (SEBI BRSR / Scope 2)
-            </h2>
-            <p style={{ fontSize: 12.5, color: 'var(--c-sage)', margin: 0 }}>
-              Turns your cloud electricity savings into an audit-ready carbon &amp; water disclosure report.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('governance')}
-            style={{
-              padding: '8px 14px',
-              borderRadius: 999,
-              border: '1px solid rgba(187, 244, 81, 0.4)',
-              background: 'rgba(187, 244, 81, 0.12)',
-              color: '#bbf451',
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            Open Full ESG Page
-          </button>
-        </div>
-
-        <form onSubmit={handleGenerateEsg} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
-          <input
-            value={esgCompany}
-            onChange={(e) => setEsgCompany(e.target.value)}
-            placeholder="Company Name"
-            style={{ padding: '7px 11px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.75)', color: '#fff', fontSize: 12, minWidth: 190 }}
-          />
-          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>Electricity Used (kWh)
-            <input type="number" min={100} value={esgKwhUsed} onChange={(e) => setEsgKwhUsed(Number(e.target.value))} style={{ width: 95, marginLeft: 6, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.75)', color: '#fff', fontSize: 12 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>Electricity Saved (kWh)
-            <input type="number" min={0} value={esgKwhSaved} onChange={(e) => setEsgKwhSaved(Number(e.target.value))} style={{ width: 95, marginLeft: 6, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.75)', color: '#fff', fontSize: 12 }} />
-          </label>
-          <button
-            type="submit"
-            disabled={esgLoading}
-            style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: '#bbf451', color: '#051f20', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
-          >
-            {esgLoading ? 'Generating...' : 'Generate Report'}
-          </button>
-          {esgReport && (
-            <button
-              type="button"
-              onClick={() => {
-                const blob = new Blob([JSON.stringify(esgReport, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `aethel-esg-report-${esgCompany.toLowerCase().replace(/\s+/g, '-')}.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-              style={{ padding: '7px 12px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.35)', background: 'transparent', color: '#DAF1DE', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-            >
-              Download JSON
-            </button>
-          )}
-        </form>
-
-        {esgReport && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
-            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2,13,14,0.72)', border: '1px solid rgba(142,182,155,0.2)' }}>
-              <div style={{ fontSize: 11, color: 'var(--c-sage)', fontWeight: 700 }}>ELECTRICITY SAVED</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#bbf451', marginTop: 4 }}>
-                {esgReport.energy_metrics.energy_saved_via_verde_mwh} MWh
-              </div>
-            </div>
-            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2,13,14,0.72)', border: '1px solid rgba(142,182,155,0.2)' }}>
-              <div style={{ fontSize: 11, color: 'var(--c-sage)', fontWeight: 700 }}>CARBON AVOIDED</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#4ade80', marginTop: 4 }}>
-                {esgReport.ghg_emissions_scope2.avoided_emissions_via_verde_tco2e} tCO2
-              </div>
-            </div>
-            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2,13,14,0.72)', border: '1px solid rgba(142,182,155,0.2)' }}>
-              <div style={{ fontSize: 11, color: 'var(--c-sage)', fontWeight: 700 }}>COOLING WATER SAVED</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#38bdf8', marginTop: 4 }}>
-                {esgReport.water_impact.water_saved_kl} kL
-              </div>
-            </div>
-            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(2,13,14,0.72)', border: '1px solid rgba(142,182,155,0.2)' }}>
-              <div style={{ fontSize: 11, color: 'var(--c-sage)', fontWeight: 700 }}>COMPLIANCE STATUS</div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: '#FFFFFF', marginTop: 6 }}>
-                ✓ Audit-Ready ({esgReport.metadata.fiscal_year})
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 5. TOUR RESTART */}
+      {/* 4. TOUR RESTART */}
       <div style={{ textAlign: 'center', marginTop: 6 }}>
         <button
           onClick={() => setActiveTab('showcase')}
