@@ -84,6 +84,19 @@ def test_idle_sleep_and_rightsizing_engine():
     assert rs["recommended_instance"] == "c5.xlarge"
     assert rs["monthly_savings_usd"] > 0
 
+    up = RightSizingEngine.analyze_workload(
+        service_name="busy-api",
+        cloud_provider="aws",
+        instance_type="c5.xlarge",
+        node_count=2,
+        cpu_p95_pct=84.0,
+        ram_p95_pct=70.0,
+        db_conn_pct=50.0,
+    )
+    assert up["status"] == "UPSIZE_RECOMMENDED"
+    assert up["recommended_instance"] == "c5.4xlarge"
+    assert up["monthly_savings_usd"] == 0.0
+
 
 def test_pr_cost_guardrail_diff():
     base = 'resource "aws_instance" "web" { instance_type = "c5.xlarge" }'

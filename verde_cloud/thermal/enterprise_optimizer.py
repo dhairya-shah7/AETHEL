@@ -21,6 +21,12 @@ RIGHTSIZE_DOWNSIZE_MAP: Dict[str, str] = {
     "Standard_D8s_v5": "Standard_D4s_v5",
 }
 
+RIGHTSIZE_UPSIZE_MAP: Dict[str, str] = {
+    v: k for k, v in RIGHTSIZE_DOWNSIZE_MAP.items() if v != "m5.large"
+}
+RIGHTSIZE_UPSIZE_MAP["m5.large"] = "m5.xlarge"
+RIGHTSIZE_UPSIZE_MAP["t3.medium"] = "m5.large"
+
 
 class IdleSleepManager:
     """Manages activity-based auto-sleep and wake-on-demand for non-prod environments."""
@@ -282,19 +288,30 @@ class RightSizingEngine:
     ) -> Dict[str, Any]:
         catalog = CLOUD_PRICING_CATALOG.get(cloud_provider.lower(), {})
         current_rate = catalog.get(instance_type, 0.384)
-        target_instance = RIGHTSIZE_DOWNSIZE_MAP.get(instance_type)
+        down_target = RIGHTSIZE_DOWNSIZE_MAP.get(instance_type)
+        up_target = RIGHTSIZE_UPSIZE_MAP.get(instance_type)
 
-        eligible = (
-            target_instance is not None
+        downsize_eligible = (
+            down_target is not None
             and cpu_p95_pct < 25.0
             and ram_p95_pct < 30.0
             and db_conn_pct < 40.0
         )
+        upsize_needed = (
+            up_target is not None
+            and (cpu_p95_pct > 75.0 or ram_p95_pct > 80.0 or db_conn_pct > 80.0)
+        )
 
-        if eligible and target_instance:
+        if downsize_eligible and down_target:
+            target_instance = down_target
             target_rate = catalog.get(target_instance, current_rate * 0.5)
             monthly_savings = max(0.0, (current_rate - target_rate) * 720.0 * node_count)
             status = "DOWNSIZE_RECOMMENDED"
+        elif upsize_needed and up_target:
+            target_instance = up_target
+            target_rate = catalog.get(target_instance, current_rate * 2.0)
+            monthly_savings = 0.0
+            status = "UPSIZE_RECOMMENDED"
         else:
             target_instance = instance_type
             target_rate = current_rate

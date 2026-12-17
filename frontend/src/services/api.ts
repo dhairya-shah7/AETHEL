@@ -1543,11 +1543,21 @@ export async function analyzeEnterpriseRightSize(params: {
     'm5.xlarge': { target: 'm5.large', baseRate: 0.192, targetRate: 0.096 },
     'db.m6i.xlarge': { target: 'db.r6g.large', baseRate: 0.356, targetRate: 0.26 },
   };
-  const info = downsizeMap[params.instance_type] || { target: params.instance_type, baseRate: 0.384, targetRate: 0.384 };
-  const eligible = params.cpu_p95_pct < 25 && params.ram_p95_pct < 30 && params.db_conn_pct < 40;
-  const target = eligible ? info.target : params.instance_type;
-  const curMonthly = Number((info.baseRate * 720 * params.node_count).toFixed(2));
-  const tgtMonthly = Number(((eligible ? info.targetRate : info.baseRate) * 720 * params.node_count).toFixed(2));
+  const upsizeMap: Record<string, { target: string; baseRate: number; targetRate: number }> = {
+    'c5.xlarge': { target: 'c5.4xlarge', baseRate: 0.17, targetRate: 0.68 },
+    'm5.large': { target: 'm5.xlarge', baseRate: 0.096, targetRate: 0.192 },
+    'db.r6g.large': { target: 'db.m6i.xlarge', baseRate: 0.26, targetRate: 0.356 },
+  };
+  const downInfo = downsizeMap[params.instance_type];
+  const upInfo = upsizeMap[params.instance_type];
+  const downEligible = Boolean(downInfo && params.cpu_p95_pct < 25 && params.ram_p95_pct < 30 && params.db_conn_pct < 40);
+  const upNeeded = Boolean(upInfo && (params.cpu_p95_pct > 75 || params.ram_p95_pct > 80 || params.db_conn_pct > 80));
+
+  const baseRate = downInfo?.baseRate ?? upInfo?.baseRate ?? 0.384;
+  const target = downEligible ? downInfo!.target : upNeeded ? upInfo!.target : params.instance_type;
+  const targetRate = downEligible ? downInfo!.targetRate : upNeeded ? upInfo!.targetRate : baseRate;
+  const curMonthly = Number((baseRate * 720 * params.node_count).toFixed(2));
+  const tgtMonthly = Number((targetRate * 720 * params.node_count).toFixed(2));
   return {
     fallback: true,
     service_name: params.service_name,
@@ -1560,8 +1570,8 @@ export async function analyzeEnterpriseRightSize(params: {
     db_conn_pct: params.db_conn_pct,
     current_monthly_usd: curMonthly,
     target_monthly_usd: tgtMonthly,
-    monthly_savings_usd: Number(Math.max(0, curMonthly - tgtMonthly).toFixed(2)),
-    status: eligible ? 'DOWNSIZE_RECOMMENDED' : 'RIGHT_SIZED',
+    monthly_savings_usd: downEligible ? Number(Math.max(0, curMonthly - tgtMonthly).toFixed(2)) : 0,
+    status: downEligible ? 'DOWNSIZE_RECOMMENDED' : upNeeded ? 'UPSIZE_RECOMMENDED' : 'RIGHT_SIZED',
   };
 }
 

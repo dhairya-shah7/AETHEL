@@ -360,7 +360,9 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
           <input value={svcName} onChange={(e) => setSvcName(e.target.value)} placeholder="App or service name" style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: 'rgba(2,13,14,0.7)', color: '#fff', fontSize: 12 }} />
           <select value={svcInstance} onChange={(e) => setSvcInstance(e.target.value)} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(142,182,155,0.3)', background: '#051f20', color: '#fff', fontSize: 12 }}>
             <option value="c5.4xlarge">c5.4xlarge (Large)</option>
+            <option value="c5.xlarge">c5.xlarge (Small)</option>
             <option value="m5.xlarge">m5.xlarge (Medium)</option>
+            <option value="m5.large">m5.large (Small)</option>
             <option value="db.m6i.xlarge">db.m6i.xlarge (Database)</option>
           </select>
           <label style={{ fontSize: 11, color: 'var(--c-sage)' }}>Busy CPU %
@@ -391,8 +393,14 @@ export const EnterpriseFinOpsPanel: React.FC<EnterpriseFinOpsPanelProps> = ({ on
               <div style={{ fontSize: 12, color: 'var(--c-sage)' }}>
                 Peak CPU: {rec.cpu_p95_pct}% • Peak Memory: {rec.ram_p95_pct}% • Database Load: {rec.db_conn_pct}%
               </div>
-              <div style={{ fontSize: 13, color: '#DAF1DE', marginTop: 4 }}>
-                ${rec.current_monthly_usd.toFixed(0)} → ${rec.target_monthly_usd.toFixed(0)}/mo (<strong>Save ${rec.monthly_savings_usd.toFixed(2)}/mo</strong>)
+              <div style={{ fontSize: 13, color: rec.status === 'UPSIZE_RECOMMENDED' ? '#facc15' : '#DAF1DE', marginTop: 4 }}>
+                {rec.status === 'UPSIZE_RECOMMENDED' ? (
+                  <>High load — scale up: ${rec.current_monthly_usd.toFixed(0)} → ${rec.target_monthly_usd.toFixed(0)}/mo</>
+                ) : rec.status === 'RIGHT_SIZED' ? (
+                  <>Already right-sized (${rec.current_monthly_usd.toFixed(0)}/mo)</>
+                ) : (
+                  <>${rec.current_monthly_usd.toFixed(0)} → ${rec.target_monthly_usd.toFixed(0)}/mo (<strong>Save ${rec.monthly_savings_usd.toFixed(2)}/mo</strong>)</>
+                )}
               </div>
             </div>
           ))}
