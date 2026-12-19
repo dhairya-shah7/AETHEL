@@ -322,7 +322,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                 </h3>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: '100%' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--c-sage)' }}>
                   <span>Passes:</span>
                   <select
@@ -355,6 +355,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     gap: 8,
+                    whiteSpace: 'nowrap',
                     boxShadow: '0 0 20px rgba(187, 244, 81, 0.35)'
                   }}
                 >
@@ -376,7 +377,8 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
                     cursor: benchmarkLoading ? 'not-allowed' : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6
+                    gap: 6,
+                    whiteSpace: 'nowrap'
                   }}
                 >
                   <AlertTriangle size={14} />
@@ -481,7 +483,7 @@ export const LiveEngineCockpitPage: React.FC<LiveEngineCockpitPageProps> = ({
               flexWrap: 'wrap',
               gap: 12
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: '100%' }}>
                 <ShieldCheck size={20} color="#bbf451" />
                 <div>
                   <div style={{ fontSize: 12, fontWeight: 800, color: '#bbf451' }}>

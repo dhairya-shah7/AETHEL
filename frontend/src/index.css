@@ -340,6 +340,11 @@ select option {
   display: none;
 }
 
+/* Mobile & Tablet Floating AI / Non-AI Toggle Orb (Hidden on desktop) */
+.mobile-mode-orb {
+  display: none !important;
+}
+
 /* Universal Responsive Grid Utility Classes */
 .grid-split {
   display: grid;
@@ -412,6 +417,29 @@ select option {
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 25px rgba(187, 244, 81, 0.25);
     width: min(92vw, 460px);
     pointer-events: auto;
+  }
+
+  /* 1-tap AI / Non-AI floating orb beside & above bottom navbar (mobile/tablet/foldable only) */
+  .mobile-mode-orb {
+    display: flex !important;
+    position: fixed;
+    right: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 10px));
+    z-index: 10000;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    cursor: pointer;
+    backdrop-filter: blur(24px) saturate(190%);
+    -webkit-backdrop-filter: blur(24px) saturate(190%);
+    transition: transform 0.2s ease, box-shadow 0.25s ease;
+  }
+
+  .mobile-mode-orb:active {
+    transform: scale(0.92);
   }
 
   /* Responsive Grids collapse to single column */

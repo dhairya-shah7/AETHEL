@@ -13,13 +13,21 @@ import {
   Sliders
 } from 'lucide-react';
 import { TabType } from './Navbar';
+import { WorkloadMode } from '../services/api';
 
 interface SidebarDockProps {
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
+  workloadMode?: WorkloadMode;
+  setWorkloadMode?: (mode: WorkloadMode) => void;
 }
 
-export const SidebarDock: React.FC<SidebarDockProps> = ({ activeTab, setActiveTab }) => {
+export const SidebarDock: React.FC<SidebarDockProps> = ({
+  activeTab,
+  setActiveTab,
+  workloadMode = 'ai',
+  setWorkloadMode
+}) => {
   const navItems: { id: TabType; label: string; shortLabel: string; icon: React.ReactNode }[] = [
     { id: 'showcase', label: '1. Executive Overview', shortLabel: 'Overview', icon: <Sparkles size={18} /> },
     { id: 'cockpit', label: '2. Live Silicon Engine', shortLabel: 'Live Test', icon: <Cpu size={18} /> },
@@ -171,6 +179,38 @@ export const SidebarDock: React.FC<SidebarDockProps> = ({ activeTab, setActiveTa
           );
         })}
       </nav>
+
+      {/* C. MOBILE & TABLET FLOATING AI / NON-AI TOGGLE ORB (Hidden on Desktop) */}
+      {setWorkloadMode && (
+        <button
+          type="button"
+          className="mobile-mode-orb"
+          onClick={() => setWorkloadMode(workloadMode === 'ai' ? 'enterprise' : 'ai')}
+          aria-label={workloadMode === 'ai' ? 'Switch to Non-AI mode' : 'Switch to AI mode'}
+          title={workloadMode === 'ai' ? 'Tap to switch to Non-AI' : 'Tap to switch to AI'}
+          style={{
+            background:
+              workloadMode === 'enterprise'
+                ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.92), rgba(14, 116, 144, 0.95))'
+                : 'linear-gradient(135deg, #bbf451 0%, #65a30d 100%)',
+            border:
+              workloadMode === 'enterprise'
+                ? '1.5px solid rgba(186, 230, 253, 0.75)'
+                : '1.5px solid rgba(218, 241, 222, 0.75)',
+            color: workloadMode === 'enterprise' ? '#FFFFFF' : '#051f20',
+            boxShadow:
+              workloadMode === 'enterprise'
+                ? '0 10px 28px rgba(56, 189, 248, 0.45)'
+                : '0 10px 28px rgba(187, 244, 81, 0.45)',
+            gap: 2
+          }}
+        >
+          {workloadMode === 'enterprise' ? <Layers size={18} /> : <Cpu size={18} />}
+          <span style={{ fontSize: 9.5, fontWeight: 900, letterSpacing: 0.3, lineHeight: 1 }}>
+            {workloadMode === 'enterprise' ? 'Non-AI' : 'AI'}
+          </span>
+        </button>
+      )}
     </>
   );
 };

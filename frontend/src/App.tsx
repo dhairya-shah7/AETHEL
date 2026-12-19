@@ -47,7 +47,12 @@ export default function App() {
       <VideoBackground surgeActive={surgeActive} />
 
       {/* 2. FLOATING LEFT CAPSULE DOCK (Modeled precisely after reference pill with AETHEL aesthetic) */}
-      <SidebarDock activeTab={activeTab} setActiveTab={setActiveTab} />
+      <SidebarDock
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        workloadMode={workloadMode}
+        setWorkloadMode={setWorkloadMode}
+      />
 
       {/* 3. MAIN CONTENT VIEWPORT */}
       <div className="app-main-viewport">
